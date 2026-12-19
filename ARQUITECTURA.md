@@ -1,6 +1,6 @@
 # Arquitectura de DeceptionNet en el laboratorio
 
-La interfaz vigente se describe en `GUIA_PRESENTACION_EXTERNA.md`. El panel solo observa las pruebas iniciadas en PowerShell o en el navegador; la antigua ruta de generación de conexiones fue retirada. La API entrega métricas por identidad RLS. Eventos, alertas, decisiones y acciones MTD notifican a Socket.IO después del commit. Los intentos de acceso a los señuelos web y MySQL locales tienen reglas específicas; la rotación MTD automática sigue limitada al gateway SSH. El ingreso de agentes A/B mantiene su configuración anterior; registrar una organización no provisiona su agente.
+La interfaz vigente se describe en `GUIA_PRESENTACION_EXTERNA.md`. El panel solo observa las pruebas iniciadas en PowerShell o en el navegador; la antigua ruta de generación de conexiones fue retirada. La API entrega métricas por identidad RLS. Eventos, alertas, decisiones y acciones MTD notifican a Socket.IO después del commit. Los intentos de acceso a los señuelos web y MySQL locales tienen reglas específicas; la rotación MTD automática sigue limitada al gateway SSH. El ingreso de agentes A/B mantiene su configuración anterior; registrar una organización no instala su agente. La fase 2 permite registrar agentes y gestionar credenciales desde Empresas, con separación por organización; el ingreso TLS /v2 ya acepta eventos HTTP de estas credenciales y asigna su empresa y sensor en el servidor. La fase 4 permite descargar un instalador local del agente y su señuelo web, con cola propia y estado autenticado.
 
 Los diagramas describen los archivos `compose.yaml`, `compose.override.yaml`, `agentes/empresa_a/compose.yaml` y `agentes/empresa_b/compose.yaml`. A y B son empresas ficticias.
 
@@ -68,6 +68,10 @@ flowchart TB
 ```
 
 ## Orden MTD remota
+
+La fase 6 añade el flujo para empresas registradas: API `/api/companies/:tenant/agents/:agent/mtd`, tabla `agente_ordenes`, ingreso TLS `/v2/orden`, `/v2/ack` y `/v2/gateway`. La credencial fija empresa y agente; las órdenes se firman con HMAC-SHA256 y vencen a los 60 segundos. El cliente admite solo los destinos internos 2301/2302, publicados como puerto base/base+1 de localhost. Su gateway reenvía exclusivamente al señuelo HTTP de la red local de ese agente. El señuelo no publica un puerto directo.
+
+Los resultados se conservan en SQLite para reintentar ACK sin repetir la ejecución. La rotación abre el candidato y exige salud HTTP antes de retirar el listener anterior; si falla conserva el anterior. El panel consulta órdenes cada cinco segundos y distingue una entrega sin confirmar de una caducidad sin entrega. El último puerto informado no garantiza disponibilidad permanente. Esta ampliación es manual y funciona en el mismo Docker Desktop; no modifica la política adaptativa SSH del laboratorio. Los diagramas A/B anteriores ilustran el flujo, pero el instalador nuevo genera proyectos independientes para los agentes registrados.
 
 ```mermaid
 sequenceDiagram

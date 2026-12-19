@@ -13,6 +13,8 @@ DeceptionNet es un laboratorio académico que registra interacciones con señuel
 
 - [Instalación y arranque](INICIO_Y_DEMO.md): requisitos, preparación inicial y servicios.
 - [Arquitectura](ARQUITECTURA.md): componentes, redes y agentes.
+- [Plan de agentes por empresa](PLAN_AGENTES_EMPRESAS.md): fases, alcance y estado de la conexión de agentes.
+- [Guía completa en PDF](Guia_DeceptionNet_Demostracion.pdf): pruebas manuales de los tres señuelos, creación de empresas, instalación de agentes y MTD.
 - `Proyecto.docx`, ubicado en la carpeta superior: informe con resultados y capturas incrustadas.
 
-Las contraseñas, certificados y configuraciones locales se conservan en `.env` y `.secrets`. PostgreSQL y Redis guardan sus datos en volúmenes Docker. La aplicación es un prototipo académico local: registrar una empresa no instala automáticamente su agente y la rotación MTD afecta al gateway SSH, mientras el puerto directo 2222 permanece disponible.
+Las contraseñas, certificados y configuraciones locales se conservan en `.env` y `.secrets`. PostgreSQL y Redis guardan sus datos en volúmenes Docker. La aplicación es un prototipo académico local: registrar una empresa no instala automáticamente su agente. Descarga y ejecuta su instalador para conectar un señuelo HTTP con MTD manual de dos puertos. El MTD automático del laboratorio afecta al gateway SSH; el puerto directo 2222 permanece disponible.

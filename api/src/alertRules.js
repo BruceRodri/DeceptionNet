@@ -5,10 +5,16 @@ const defaults=()=>({
  intento_acceso_web_local:{umbral:1,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)},
  intento_acceso_mysql_local:{umbral:1,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)}
 });
+export async function readRules(pool) {
+ const result=defaults();
+ const {rows}=await pool.query('SELECT regla,umbral,ventana_segundos FROM configuracion_alertas');
+ for(const {regla,umbral,ventana_segundos} of rows)result[regla]={umbral,ventana_segundos};
+ return result;
+}
 export function createAlertRulesRouter(pool,auth){
  const router=express.Router();
  router.use((req,res,next)=>req.user.tenant_id==='lab'?next():res.status(403).json({error:'SOLO_LABORATORIO'}));
- router.get('/',async(req,res,next)=>{try{const result=defaults();const rows=await pool.query('SELECT regla,umbral,ventana_segundos FROM configuracion_alertas');for(const row of rows.rows)result[row.regla]={umbral:row.umbral,ventana_segundos:row.ventana_segundos};res.json(result)}catch(e){next(e)}});
+ router.get('/',async(req,res,next)=>{try{res.json(await readRules(pool))}catch(e){next(e)}});
  router.post('/',auth.requireAdmin,async(req,res,next)=>{
   const reglas=req.body, names=Object.keys(defaults());
   if(!reglas||typeof reglas!=='object'||Array.isArray(reglas)||Object.keys(reglas).length!==names.length||!names.every(name=>{const r=reglas[name];return r&&Number.isInteger(r.umbral)&&r.umbral>=1&&r.umbral<=1000&&Number.isInteger(r.ventana_segundos)&&r.ventana_segundos>=10&&r.ventana_segundos<=86400}))return res.status(400).json({error:'PARAMETROS_INVALIDOS',mensaje:'Usa umbrales de 1 a 1000 y ventanas de 10 a 86400 segundos.'});

@@ -1,11 +1,17 @@
 // CONSULTAS PARAMETRIZADAS SOBRE LAS COLUMNAS PERMITIDAS.
-export function createRepository(pools, dynamicPool) {
+export function createRepository(pools, dynamicPool, labRules) {
   const poolFor = tenant => {const pool=pools[tenant] || dynamicPool?.(tenant);if(!pool)throw new Error('TENANT_NO_DISPONIBLE');return pool;};
   return {
     async health() { await poolFor('lab').query('SELECT 1'); },
     async overview(tenant) {
       const pool=poolFor(tenant);
       const window=Number(process.env.VENTANA_SEGUNDOS||300);
+      const rules=tenant==='lab'?await labRules():null;
+      const sources=rules?[
+        {sensor:'cowrie-ssh',tipo:'cowrie.session.connect',...rules.multiples_conexiones},
+        {sensor:'canary-web',tipo:'opencanary.http.3001',...rules.intento_acceso_web_local},
+        {sensor:'canary-bd',tipo:'opencanary.mysql.8001',...rules.intento_acceso_mysql_local}
+      ]:[];
       const [totals, trend, severity, windowCounts, latest, monitoring] = await Promise.all([
         pool.query(`SELECT (SELECT count(*)::int FROM eventos WHERE tenant_id=$1) eventos,
           (SELECT count(*)::int FROM alertas WHERE tenant_id=$1) alertas,
@@ -19,16 +25,30 @@ export function createRepository(pools, dynamicPool) {
           AND sensor='cowrie-ssh' AND tipo='cowrie.session.connect' AND simulado=false
           AND fecha_evento>now()-($2*interval '1 second') AND fecha_evento<=now() GROUP BY ip_origen ORDER BY cantidad DESC LIMIT 6`,[tenant,window]),
         pool.query(`SELECT id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,usuario,comando FROM eventos WHERE tenant_id=$1 ORDER BY id DESC LIMIT 12`,[tenant]),
-        pool.query(`SELECT s.sensor,e.id AS evento_id,e.tipo AS evento_tipo,e.fecha_recepcion AS evento_fecha,e.ip_origen AS evento_origen,e.simulado AS evento_simulado,
+        pool.query(`WITH sources AS (
+          SELECT * FROM jsonb_to_recordset($2::jsonb) AS r(sensor text,tipo text,umbral int,ventana_segundos int)
+          UNION ALL
+          SELECT nombre,'honeypot.http.request',$3::int,$4::int FROM sensores_registro
+          WHERE tenant_id=$1 AND ($1<>'lab' OR nombre ~ '^agente-[0-9]+-web$')
+        )
+        SELECT s.sensor,s.umbral,s.ventana_segundos,progress.cantidad,origin.ip_origen AS origen_contado,
+          e.id AS evento_id,e.tipo AS evento_tipo,e.fecha_recepcion AS evento_fecha,e.ip_origen AS evento_origen,e.simulado AS evento_simulado,
           a.id AS alerta_id,a.regla AS alerta_regla,a.fecha_alerta,a.severidad,a.simulado AS alerta_simulado
-          FROM unnest($2::text[]) AS s(sensor)
+          FROM sources s
+          LEFT JOIN LATERAL (SELECT ip_origen FROM eventos WHERE tenant_id=$1 AND sensor=s.sensor
+            AND tipo=s.tipo AND simulado=false AND ip_origen IS NOT NULL
+            AND fecha_evento BETWEEN now()-s.ventana_segundos*interval '1 second' AND now()
+            ORDER BY fecha_evento DESC,id DESC LIMIT 1) origin ON true
+          LEFT JOIN LATERAL (SELECT count(*)::int AS cantidad FROM eventos WHERE tenant_id=$1 AND sensor=s.sensor
+            AND tipo=s.tipo AND simulado=false AND ip_origen=origin.ip_origen
+            AND fecha_evento BETWEEN now()-s.ventana_segundos*interval '1 second' AND now()) progress ON true
           LEFT JOIN LATERAL (SELECT id,tipo,fecha_recepcion,ip_origen,simulado FROM eventos
             WHERE tenant_id=$1 AND sensor=s.sensor ORDER BY id DESC LIMIT 1) e ON true
           LEFT JOIN LATERAL (SELECT a.id,a.regla,a.fecha_alerta,a.severidad,a.simulado FROM alertas a JOIN eventos ev ON ev.id=a.evento_id
             WHERE ev.tenant_id=$1 AND ev.sensor=s.sensor ORDER BY a.id DESC LIMIT 1) a ON true`,
-          [tenant,['cowrie-ssh','canary-web','canary-bd']])
+          [tenant,JSON.stringify(sources),Number(process.env.UMBRAL_CONEXIONES||10),window])
       ]);
-      return {totales:totals.rows[0],tendencia:trend.rows,severidad:severity.rows,ventana:windowCounts.rows,recientes:latest.rows,monitoreo:monitoring.rows,
+      return {configuracion:rules,totales:totals.rows[0],tendencia:trend.rows,severidad:severity.rows,ventana:windowCounts.rows,recientes:latest.rows,monitoreo:monitoring.rows,
         reglas:{conexiones:Number(process.env.UMBRAL_CONEXIONES||10),fallos:Number(process.env.UMBRAL_FALLOS||5),ventana_segundos:window},
         politica_mtd:process.env.MTD_POLITICA||'adaptativa',actualizado_en:new Date().toISOString()};
     },
@@ -62,8 +82,8 @@ export function createRepository(pools, dynamicPool) {
       return (await pool.query(`SELECT sensor,count(*)::int AS eventos,max(fecha_evento) AS ultimo_evento
         FROM eventos WHERE tenant_id=$1 GROUP BY sensor ORDER BY sensor`, [tenant])).rows;
     },
-    async alertById(id) {
-      for (const pool of Object.values(pools)) {
+    async alertById(id,tenant) {
+      for (const pool of (tenant?[poolFor(tenant)]:Object.values(pools))) {
       const result = await pool.query(`SELECT a.id,a.regla,a.severidad,a.fecha_alerta,a.simulado,e.sensor,e.tenant_id
         FROM alertas a JOIN eventos e ON e.id=a.evento_id
         WHERE a.id=$1`, [id]);

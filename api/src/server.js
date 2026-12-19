@@ -9,7 +9,8 @@ import { createAuth } from './auth.js';
 import { createMtdRouter } from './mtd.js';
 import { createRemoteRouter } from './remote.js';
 import { createCompaniesRouter } from './companies.js';
-import { createAlertRulesRouter } from './alertRules.js';
+import { createAlertRulesRouter,readRules } from './alertRules.js';
+import { createAgentsRouter } from './agents.js';
 
 const password = fs.readFileSync('/run/secrets/api_db_password', 'utf8').trim();
 const config = { host: 'postgres', database: process.env.POSTGRES_DB, user: 'dn_api_lectura', password,
@@ -31,8 +32,9 @@ function dynamicPool(tenant) {
     }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}
   }};
 }
-const repository = createRepository(pools,dynamicPool);
+const repository = createRepository(pools,dynamicPool,()=>readRules(authPool));
 const auth=createAuth(authPool,jwtSecret,bootstrap);
+auth.agentsRouter=createAgentsRouter(authPool,auth);
 auth.alertRulesRouter=createAlertRulesRouter(authPool,auth);
 auth.mtdRouter=createMtdRouter(authPool,auth);
 auth.remoteRouter=createRemoteRouter(authPool,auth);

@@ -2,7 +2,8 @@ services:
   # INGRESO CIFRADO DE AGENTES CON IDENTIDADES DE LABORATORIO.
   ingreso-agentes:
     build:
-      context: ./agentes/ingreso
+      context: ./agentes
+      dockerfile: ingreso/Dockerfile
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
@@ -88,6 +89,8 @@ services:
       - ./.secrets/rls_lab_password:/run/secrets/rls_lab_password:ro
       - ./.secrets/rls_empresa_a_password:/run/secrets/rls_empresa_a_password:ro
       - ./.secrets/rls_empresa_b_password:/run/secrets/rls_empresa_b_password:ro
+      - ./agentes/cliente:/opt/agent-client:ro
+      - ./.secrets/agente_tls.crt:/opt/agent-ca.crt:ro
     ports:
       - "127.0.0.1:3000:3000"
     networks:

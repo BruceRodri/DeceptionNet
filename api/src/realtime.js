@@ -25,16 +25,17 @@ export function createRealtime(server, repository, verifyToken) {
   });
   return {
     io,
-    publishChange(payload) {
+    async publishChange(payload) {
       let change;try{change=JSON.parse(payload);}catch{return false;}
       if(!['eventos','alertas','mtd_acciones','mtd_decisiones','ordenes_remotas'].includes(change.tipo)||
         typeof change.tenant!=='string'||!/^[a-z0-9_]{1,80}$/.test(change.tenant)||typeof change.id!=='string')return false;
       io.to(`tenant:${change.tenant}`).emit('actividad:cambio',{tipo:change.tipo,id:change.id});
+      if(change.tipo==='alertas'&&/^org_[a-f0-9]{32}$/.test(change.tenant))await this.publishAlert(change.id,change.tenant);
       return true;
     },
-    async publishAlert(id) {
+    async publishAlert(id,tenant) {
       if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id)) return false;
-      const alerta = await repository.alertById(id);
+      const alerta = await repository.alertById(id,tenant);
       if (!alerta) return false;
       io.to(`tenant:${alerta.tenant_id}`).emit('alerta:nueva', {
         id: alerta.id, regla: alerta.regla, severidad: alerta.severidad,

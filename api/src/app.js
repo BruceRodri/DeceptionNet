@@ -10,7 +10,8 @@ export function createApp(repository, auth) {
     if (['http://127.0.0.1:8081', 'http://localhost:8081'].includes(origin)) {
       res.set('Access-Control-Allow-Origin', origin); res.set('Vary', 'Origin');
     }
-    res.set('Cache-Control', 'no-store'); next();
+    res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}); next();
   });
   app.get('/health', async (_req, res, next) => { try { await repository.health(); res.json({ status: 'ok', database: 'ok' }); } catch (e) { next(e); } });
   app.use('/api/auth',auth.router);
@@ -18,6 +19,7 @@ export function createApp(repository, auth) {
   if(auth.alertRulesRouter) app.use('/api/alert-rules',auth.alertRulesRouter);
   if(auth.mtdRouter) app.use('/api/mtd',auth.mtdRouter);
   if(auth.remoteRouter) app.use('/api/remote/commands',auth.remoteRouter);
+  if(auth.agentsRouter) app.use('/api/companies/:tenant/agents',auth.agentsRouter);
   if(auth.companiesRouter) app.use('/api/companies',auth.companiesRouter);
   app.get('/api/overview',async(req,res,next)=>{try{res.json(await repository.overview(req.user.tenant_id))}catch(e){next(e)}});
   app.get('/api/admin/audit',auth.requireAdmin,async (req,res,next)=>{try{res.json({data:await repository.audit(req.user.tenant_id)})}catch(e){next(e)}});

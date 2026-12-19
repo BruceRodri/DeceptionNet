@@ -8,8 +8,13 @@ export function createCompaniesRouter(pool, auth) {
     try {
       const global = req.user.tenant_id === 'lab' && req.user.rol === 'admin';
       const data = await pool.query(`SELECT o.id,o.nombre,o.simulada,o.creada_en,
-        (SELECT count(*)::int FROM sensores_registro s WHERE s.tenant_id=o.id) AS sensores
-        FROM organizaciones o WHERE ($1::boolean OR o.id=$2) ORDER BY o.creada_en,o.nombre`,[global,req.user.tenant_id]);
+        (SELECT count(*)::int FROM sensores_registro s WHERE s.tenant_id=o.id) AS sensores,
+        CASE WHEN $3::boolean THEN (SELECT coalesce(json_agg(json_build_object(
+          'id',a.id::text,'nombre',a.nombre,'ultima_comunicacion',a.ultima_comunicacion,
+          'reciente',a.ultima_comunicacion>now()-interval '30 seconds',
+          'sensores',(SELECT count(*) FROM sensores_registro s WHERE s.tenant_id=o.id AND s.agente_id=a.id)
+        ) ORDER BY a.id),'[]'::json) FROM agentes a WHERE a.tenant_id=o.id) END AS agentes
+        FROM organizaciones o WHERE ($1::boolean OR o.id=$2) ORDER BY o.creada_en,o.nombre`,[global,req.user.tenant_id,req.user.rol==='admin']);
       res.json({data:data.rows,puede_registrar:global,actual:req.user.tenant_id});
     } catch(e) {next(e);}
   });

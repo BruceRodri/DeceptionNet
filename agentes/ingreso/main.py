@@ -4,6 +4,7 @@ from pathlib import Path
 import hashlib,hmac,json,os,ssl,uuid
 import redis
 import psycopg
+from dinamico import atender_v2
 
 client=redis.Redis(host='redis',port=6379,decode_responses=True,socket_timeout=3)
 tokens={name:Path(f'/run/secrets/agente_{name}_token').read_text().strip() for name in ('a','b')}
@@ -24,10 +25,16 @@ class Handler(BaseHTTPRequestHandler):
         auth=self.headers.get('Authorization','')
         if not auth.startswith('Bearer '):return None
         token=auth[7:];name=next((name for name,value in tokens.items() if hmac.compare_digest(token,value)),None)
+        if name is not None:
+            with connectdb() as db:
+                if not db.execute("SELECT id FROM agentes WHERE tenant_id=%s AND nombre=%s", ("empresa_"+name,"agente-remoto-"+name)).fetchone():
+                    return None
         return name
     def do_GET(self):
+        if self.path.startswith("/v2/"):return atender_v2(self,connectdb,push)
         if self.path!='/v1/orden':return self.reply(404,{'error':'NO_ENCONTRADO'})
-        name=self.identity()
+        try:name=self.identity()
+        except (psycopg.Error,OSError):return self.reply(503,{"error":"SERVICIO_NO_DISPONIBLE"})
         if name is None:return self.reply(401,{'error':'NO_AUTENTICADO'})
         try:
             with connectdb() as db:
@@ -43,8 +50,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200,{'orden':order})
         except (psycopg.Error,OSError):self.reply(503,{'error':'SERVICIO_NO_DISPONIBLE'})
     def do_POST(self):
+        if self.path.startswith("/v2/"):return atender_v2(self,connectdb,push)
         if self.path not in ('/v1/eventos','/v1/ack'):return self.reply(404,{'error':'NO_ENCONTRADO'})
-        name=self.identity()
+        try:name=self.identity()
+        except (psycopg.Error,OSError):return self.reply(503,{"error":"SERVICIO_NO_DISPONIBLE"})
         if name is None:return self.reply(401,{'error':'NO_AUTENTICADO'})
         try:
             size=int(self.headers.get('Content-Length','0'))

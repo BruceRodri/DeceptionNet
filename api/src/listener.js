@@ -17,7 +17,7 @@ export function startAlertListener(config, realtime) {
     actual.on('error', () => retry(actual));
     actual.on('end', () => retry(actual));
     actual.on('notification', event => {
-      if(event.channel==='dn_actividad')realtime.publishChange(event.payload);
+      if(event.channel==='dn_actividad')realtime.publishChange(event.payload).catch(()=>realtime.resync());
       if (event.channel === 'dn_alertas') {
         realtime.publishAlert(event.payload).catch(() => {
           console.error('NO SE PUDO CONSULTAR LA ALERTA; SE SOLICITA SINCRONIZACION');
