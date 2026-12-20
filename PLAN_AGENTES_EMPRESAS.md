@@ -22,7 +22,7 @@ Se comprobó el aislamiento con dos empresas temporales, además de la expiraci�
 
 ## Estado de la fase 2
 
-Completada: en Empresas, el administrador del laboratorio puede abrir Gestionar agentes para cualquier organización visible. Un administrador de empresa solo puede gestionar agentes de su propia empresa. Los analistas no tienen acceso a esta gestión.
+Completada: en Empresas, el administrador del laboratorio puede abrir Gestionar agentes para cualquier organización visible. Un administrador de empresa solo puede gestionar agentes de su propia empresa. La versión vigente utiliza únicamente el rol administrador.
 
 1. Seleccionar Gestionar agentes en la tarjeta de la empresa.
 2. Introducir un nombre y pulsar Registrar agente.
@@ -33,7 +33,7 @@ Completada: en Empresas, el administrador del laboratorio puede abrir Gestionar 
 
 La migración 025_gestion_agentes autoriza a la API a registrar agentes, insertar huellas y consultar solo los metadatos de las credenciales. No permite leer las huellas. Cada consulta y modificación se limita a la empresa autorizada y se audita sin guardar el secreto. Registrar un agente y emitir su credencial no lo instala ni envía eventos por sí solo. La fase 3 añadió el ingreso autenticado y el cliente; la instalación guiada corresponde a la fase 4.
 
-Se verificaron creación, nombres duplicados, validación de vigencia, permisos de administrador, rechazo de analistas y usuarios anónimos, aislamiento entre empresas, renovación, revocación y ausencia de secretos en listados y auditoría. La prueba de navegador comprobó el flujo de registro, emisión, ocultación y revocación. Los datos temporales se retiraron.
+Se verificaron creación, nombres duplicados, validación de vigencia, permisos de administrador, rechazo de usuarios sin permisos y usuarios anónimos, aislamiento entre empresas, renovación, revocación y ausencia de secretos en listados y auditoría. La prueba de navegador comprobó el flujo de registro, emisión, ocultación y revocación. Los datos temporales se retiraron.
 
 
 ## Estado de la fase 3

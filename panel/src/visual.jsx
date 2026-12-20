@@ -213,7 +213,6 @@ function Login({ onLogin }) {
   const [setup, setSetup] = useState(null),
     [usuario, setUsuario] = useState('admin'),
     [password, setPassword] = useState(''),
-    [analista, setAnalista] = useState(''),
     [codigo, setCodigo] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -235,7 +234,7 @@ function Login({ onLogin }) {
     try {
       if (setup) {
         await request('/api/auth/setup', '', {
-          body: { codigo, admin_password: password, analista_password: analista },
+          body: { codigo, admin_password: password },
         });
         setSetup(false);
       }
@@ -272,7 +271,7 @@ function Login({ onLogin }) {
           <h2>{setup ? 'Prepara tu laboratorio' : 'Iniciar sesión'}</h2>
           <p>
             {setup
-              ? 'Define las credenciales de tus cuentas locales.'
+              ? 'Define la contraseña de la cuenta administradora local.'
               : 'Usa tu cuenta del laboratorio o de una empresa.'}
           </p>
           {setup === null && !error && <p>Conectando con el laboratorio…</p>}
@@ -300,18 +299,6 @@ function Login({ onLogin }) {
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Contraseña del analista
-                    <input
-                      required
-                      minLength={12}
-                      maxLength={128}
-                      type="password"
-                      autoComplete="new-password"
-                      value={analista}
-                      onChange={(e) => setAnalista(e.target.value)}
                     />
                   </label>
                 </>
@@ -1092,9 +1079,7 @@ function Defense({ data, session, refresh, onExpired }) {
             </form>
           ) : (
             <p className="notice">
-              {session.rol !== 'admin'
-                ? 'La cuenta de analista puede observar el historial. Los cambios requieren un administrador.'
-                : 'Para el MTD web de esta empresa, abre Empresas y luego Gestionar agentes.'}
+              Para el MTD web de esta empresa, abre Empresas y luego Gestionar agentes.
             </p>
           )}
           {message && (
@@ -1398,7 +1383,7 @@ function Dashboard({ session, onExit }) {
           <span className="avatar">{session.usuario.slice(0, 2).toUpperCase()}</span>
           <div>
             <b>{session.usuario}</b>
-            <small>{session.rol === 'admin' ? 'Administrador' : 'Analista'}</small>
+            <small>Administrador</small>
           </div>
         </div>
       </aside>

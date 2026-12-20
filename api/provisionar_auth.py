@@ -21,7 +21,8 @@ for nombre in ('auth_db_password', 'jwt_secret', 'bootstrap_token'):
     if len(valor) != 64 or any(c not in '0123456789abcdef' for c in valor):
         raise SystemExit('UN ARCHIVO DE SECRETO TIENE FORMATO INVALIDO')
 clave = clave_path.read_text(encoding='ascii').strip()
-migracion = (raiz / 'migraciones' / '011_autenticacion.sql').read_text(encoding='utf-8')
+migracion = ''.join((raiz / 'migraciones' / nombre).read_text(encoding='utf-8')
+                    for nombre in ('011_autenticacion.sql', '032_rol_administrador_unico.sql'))
 sql = migracion + f"""
 DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='dn_api_auth') THEN
   CREATE ROLE dn_api_auth LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;

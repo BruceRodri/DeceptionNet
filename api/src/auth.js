@@ -54,18 +54,18 @@ export function createAuth(pool, secret, bootstrap) {
   const router=express.Router();
   router.get('/setup-status',async (_req,res,next)=>{try {const r=await pool.query('SELECT count(*)::int AS n FROM usuarios_locales WHERE prueba=false'); res.json({requiere_configuracion:r.rows[0].n===0});}catch(e){next(e)}});
   router.post('/setup',async (req,res,next)=>{
-    const {codigo,admin_password,analista_password}=req.body || {};
-    if(!seguro(codigo||'',bootstrap)||typeof admin_password!=='string'||typeof analista_password!=='string'||
-       admin_password.length<12||analista_password.length<12||admin_password.length>128||analista_password.length>128||admin_password===analista_password)
-      return res.status(400).json({error:'CONFIGURACION_INVALIDA',mensaje:'Código incorrecto o contraseñas inválidas (mínimo 12 caracteres y diferentes).'});
+    const {codigo,admin_password}=req.body || {};
+    if(!seguro(codigo||'',bootstrap)||typeof admin_password!=='string'||
+       admin_password.length<12||admin_password.length>128)
+      return res.status(400).json({error:'CONFIGURACION_INVALIDA',mensaje:'Código incorrecto o contraseña inválida (mínimo 12 caracteres).'});
     try {
-      const [a,b]=await Promise.all([hashPassword(admin_password),hashPassword(analista_password)]);
+      const hash=await hashPassword(admin_password);
       const client=await pool.connect();
       try { await client.query('BEGIN'); await client.query('SELECT pg_advisory_xact_lock(772110)');
         const actual=await client.query('SELECT count(*)::int AS n FROM usuarios_locales WHERE prueba=false');
         if(actual.rows[0].n) {await client.query('ROLLBACK');return res.status(409).json({error:'YA_CONFIGURADO'});}
-        await client.query("INSERT INTO usuarios_locales(usuario,password_hash,rol,tenant_id) VALUES ('admin',$1,'admin','lab'),('analista',$2,'analista','lab')",[a,b]);
-        await client.query("INSERT INTO auditoria_local(accion,resultado,detalle) VALUES ('configuracion.inicial','permitido','Usuarios locales creados')");
+        await client.query("INSERT INTO usuarios_locales(usuario,password_hash,rol,tenant_id) VALUES ('admin',$1,'admin','lab')",[hash]);
+        await client.query("INSERT INTO auditoria_local(accion,resultado,detalle) VALUES ('configuracion.inicial','permitido','Usuario administrador local creado')");
         await client.query('COMMIT'); res.status(201).json({estado:'configurado'});
       } catch(e) {await client.query('ROLLBACK');throw e;} finally {client.release();}
     } catch(e) {next(e);}

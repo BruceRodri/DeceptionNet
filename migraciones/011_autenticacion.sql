@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS usuarios_locales (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   usuario TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  rol TEXT NOT NULL CHECK (rol IN ('admin','analista')),
+  rol TEXT NOT NULL CHECK (rol = 'admin'),
   tenant_id TEXT NOT NULL DEFAULT 'lab',
   activo BOOLEAN NOT NULL DEFAULT true,
   prueba BOOLEAN NOT NULL DEFAULT false,

@@ -29,6 +29,7 @@ Trabajar desde la carpeta raíz. Estos pasos son para una instalación nueva: no
    Get-Content migraciones/017_agentes.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
    python api/provisionar_remoto.py
    python api/provisionar_panel.py
+   Get-Content migraciones/032_rol_administrador_unico.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
    Get-ChildItem migraciones -File | Where-Object Name -Match '^02[3-9]_' | Sort-Object Name | ForEach-Object {
      Get-Content -LiteralPath $_.FullName -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
      if ($LASTEXITCODE -ne 0) { throw "Falló la migración $($_.Name)" }
@@ -48,7 +49,7 @@ Para actualizar una instalación existente, aplica solo `029_trazabilidad_mtd.sq
 
    Para el uso normal de la demostración desde Kali, en vez del primer comando ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar_laboratorio_kali.ps1`. Ese script inicia la plataforma y mantiene el relé activo en la misma ventana. El relé escucha solo en `192.168.56.1`; no publiques sus puertos en otras interfaces. Si el gateway de la red Docker `deceptionnet_laboratorio` cambia de `172.27.0.1`, actualiza `DOCKER_PROXY_IP` en `.env` para que Web y MariaDB solo confíen en el proxy correcto.
 
-5. Abrir `http://127.0.0.1:8081`. Si se trata de una instalación nueva, abrir localmente `.secrets/bootstrap_token` y configurar las contraseñas diferentes de `admin` y `analista`. No compartir el código ni los archivos de `.secrets`.
+5. Abrir `http://127.0.0.1:8081`. Si se trata de una instalación nueva, abrir localmente `.secrets/bootstrap_token` y configurar la contraseña de `admin`. No compartir el código ni los archivos de `.secrets`.
 
 El panel permite registrar organizaciones y sus credenciales desde **Empresas**, con la cuenta administradora del laboratorio. El alta crea el espacio aislado; conectar agentes y sensores sigue siendo una configuración del despliegue fuera del panel. Las cuentas temporales de A y B usadas por los guiones se desactivan al finalizar. Para exponer el proyecto usando los nuevos controles, consulta **GUIA_PRESENTACION_EXTERNA.md**.
 

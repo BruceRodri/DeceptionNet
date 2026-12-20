@@ -86,7 +86,7 @@ Las sesiones del panel duran diez minutos. Si caduca, vuelve a iniciar sesión. 
 
 ### Configurar cuándo se generan las alertas
 
-En **Monitoreo en vivo → Configurar alertas**, el administrador del laboratorio puede definir, para SSH, Web y MySQL, la cantidad mínima y la ventana en segundos. Por ejemplo, establece Web y MySQL en **3 intentos en 300 segundos**, pulsa **Guardar reglas** y realiza cada intento manualmente. El contador agrupa por señuelo y origen: los eventos que ya estén dentro de la ventana pueden contar. La configuración guardada se aplica a los próximos eventos sin reiniciar el sistema. Tras una alerta, la misma regla y origen no producen otra alerta durante esa ventana; los eventos se siguen registrando. Para empezar la demostración desde cero, espera a que pasen la ventana configurada y la deduplicación de la alerta anterior. Los usuarios analistas pueden consultar las reglas, pero no modificarlas.
+En **Monitoreo en vivo → Configurar alertas**, el administrador puede definir, para SSH, Web y MySQL, la cantidad mínima y la ventana en segundos. Por ejemplo, establece Web y MySQL en **3 intentos en 300 segundos**, pulsa **Guardar reglas** y realiza cada intento manualmente. El contador agrupa por señuelo y origen: los eventos que ya estén dentro de la ventana pueden contar. La configuración guardada se aplica a los próximos eventos sin reiniciar el sistema. Tras una alerta, la misma regla y origen no producen otra alerta durante esa ventana; los eventos se siguen registrando. Para empezar la demostración desde cero, espera a que pasen la ventana configurada y la deduplicación de la alerta anterior.
 
 ## 2. SSH: entrar al señuelo desde Kali
 
