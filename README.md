@@ -1,21 +1,175 @@
 # DeceptionNet
 
-DeceptionNet es un laboratorio académico que registra interacciones con señuelos SSH, web y MySQL y muestra eventos, alertas y decisiones MTD en un panel local.
+DeceptionNet es un laboratorio académico para observar intentos de acceso contra señuelos SSH, web y MySQL. Una persona inicia las pruebas desde Kali Linux; el panel registra en vivo lo que recibió cada señuelo, las reglas que se activaron y las respuestas MTD.
 
-## Uso diario
+El proyecto se ejecuta localmente con Docker Desktop. No está diseñado para proteger una red de producción ni para exponer sus servicios a Internet.
 
-1. Abre Docker Desktop.
-2. Desde esta carpeta ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar_laboratorio_kali.ps1` y deja abierta esa ventana mientras pruebas desde Kali. El script inicia Docker y el relé Host-Only que conserva la IP de origen detrás de Docker Desktop.
-3. Abre [el panel](http://127.0.0.1:8081) e inicia sesión con tus credenciales existentes.
-4. Sigue la [guía para atacar los señuelos desde Kali](GUIA_KALI.md) o la [guía completa de presentación](GUIA_PRESENTACION_EXTERNA.md). Kali llega a los señuelos únicamente por la red Host-Only.
+## Qué hace
 
-## Documentación
+- **SSH:** Cowrie ofrece una terminal falsa y registra conexiones, autenticaciones y comandos escritos. El MTD del laboratorio puede cambiar el puerto SSH de entrada entre `2201`, `2202` y `2203`.
+- **Web:** un portal ficticio registra visitas e intentos de acceso. Las credenciales y los datos de demostración son inventados.
+- **MySQL:** MariaDB expone una base de datos de proveedores con filas ficticias y acceso de solo lectura para la cuenta de demostración.
+- **Panel:** muestra eventos, alertas y cambios de puerto. Las solicitudes se inician desde Kali u otra ventana; el panel las observa.
+- **Empresas:** puedes registrar una empresa y conectar un agente. El agente instala un señuelo **web** y remite sus eventos solo a esa empresa. `LAB_LOCAL` es el laboratorio de los tres señuelos y no admite agentes empresariales.
 
-- [Instalación y arranque](INICIO_Y_DEMO.md): requisitos, preparación inicial y servicios.
-- [Pruebas desde Kali Linux](GUIA_KALI.md): reconocimiento y conexiones manuales a SSH, web y MySQL ficticio; incluye límites de MTD.
-- [Arquitectura](ARQUITECTURA.md): componentes, redes y agentes.
-- [Plan de agentes por empresa](PLAN_AGENTES_EMPRESAS.md): fases, alcance y estado de la conexión de agentes.
-- [Guía completa en PDF](Guia_DeceptionNet_Demostracion.pdf): pruebas manuales de los tres señuelos, creación de empresas, instalación de agentes y MTD.
-- `Proyecto.docx`, ubicado en la carpeta superior: informe con resultados y capturas incrustadas.
+## Cómo funciona
 
-Las contraseñas, certificados y configuraciones locales se conservan en `.env` y `.secrets`. PostgreSQL y Redis guardan sus datos en volúmenes Docker. La aplicación es un prototipo académico local: registrar una empresa no instala automáticamente su agente. Descarga y ejecuta su instalador para conectar un señuelo HTTP con MTD manual de dos puertos. El MTD automático del laboratorio afecta al gateway SSH. Cowrie no publica el puerto 2222 en el host; para Kali se entra por el puerto activo del gateway entre 2201 y 2203.
+```text
+Kali Linux → relé Host-Only → señuelo → colector → Redis → analizador → PostgreSQL
+                                                               ↓
+                                                   API y panel en vivo
+```
+
+El relé de Windows conserva la IP de Kali al pasar por Docker Desktop. Los colectores normalizan eventos, Redis los transporta y el analizador evalúa las reglas. PostgreSQL conserva eventos y alertas; el panel consulta la API y recibe cambios en vivo.
+
+## Requisitos
+
+- Windows con Docker Desktop y Docker Compose.
+- Python 3 para la preparación inicial y el relé Host-Only.
+- VirtualBox con Kali Linux en una red **Host-Only** `192.168.56.0/24` para la demostración desde otra máquina.
+- Cliente `mariadb` o `mysql` en Kali para la prueba MySQL.
+
+## Preparar una instalación nueva
+
+Desde la raíz del repositorio, abre PowerShell. No reemplaces un `.env` existente ni borres volúmenes de una instalación que ya tenga datos.
+
+1. Crea `.env` desde la plantilla y cambia la contraseña local de PostgreSQL:
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+2. Instala las herramientas Python requeridas y levanta PostgreSQL, Redis y el analizador:
+
+   ```powershell
+   py -3 -m pip install -r agentes/requirements-tools.txt
+   docker compose up -d --build redis postgres analyzer
+   docker compose ps
+   ```
+
+   Espera hasta que PostgreSQL figure como `healthy`.
+
+3. Ejecuta los preparadores de roles y las migraciones iniciales en este orden:
+
+   ```powershell
+   py -3 api/provisionar.py
+   py -3 api/provisionar_auth.py
+   py -3 api/provisionar_mtd.py
+   py -3 api/provisionar_controlador.py
+   Get-Content migraciones/015_multicliente.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   py -3 api/provisionar_rls.py
+   Get-Content migraciones/017_agentes.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   py -3 api/provisionar_remoto.py
+   py -3 api/provisionar_panel.py
+   Get-ChildItem migraciones -File | Where-Object Name -Match '^02[3-9]_' | Sort-Object Name | ForEach-Object {
+     Get-Content -LiteralPath $_.FullName -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+     if ($LASTEXITCODE -ne 0) { throw "Falló la migración $($_.Name)" }
+   }
+   py -3 agentes/preparar_secretos.py
+   ```
+
+   Los secretos locales se guardan en `.secrets/`, que Git ignora.
+
+## Iniciar y abrir el panel
+
+1. Configura el adaptador Host-Only de Kali en `192.168.56.0/24`; confirma que Windows tenga `192.168.56.1` en ese adaptador.
+2. En PowerShell, desde la raíz del proyecto, inicia la plataforma y el relé:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\iniciar_laboratorio_kali.ps1
+   ```
+
+   Deja esa ventana abierta mientras haces la demostración. Si el script indica que falta `192.168.56.1`, corrige primero la red Host-Only de VirtualBox.
+
+3. En Windows abre [http://127.0.0.1:8081](http://127.0.0.1:8081). En una instalación nueva, configura la contraseña de `admin` con el código local de `.secrets/bootstrap_token`. No compartas ese archivo.
+
+## Probar desde Kali
+
+En otra ventana de Kali, comprueba la red y detecta cuál puerto SSH está activo:
+
+```bash
+ip -brief address
+nmap -sV -p 2201-2203,8088,3307 192.168.56.1
+```
+
+La IP de Kali debe estar en `192.168.56.0/24`. Mantén **Monitoreo en vivo** abierto en el panel para observar cada prueba.
+
+### SSH
+
+Usa el puerto que Nmap identificó como SSH abierto y credenciales ficticias:
+
+```bash
+ssh -p 2201 usuario_demo@192.168.56.1
+```
+
+Dentro de la terminal falsa escribe `pwd`, `whoami`, `ls -la` y `exit`. Cambia `2201` por el puerto activo. Cowrie registra los comandos ingresados; no ejecuta esos comandos en Windows.
+
+### Web
+
+El portal también se puede abrir en el navegador de Kali: `http://192.168.56.1:8088`. Para registrar tres intentos fallidos reales contra el formulario:
+
+```bash
+for i in 1 2 3; do
+  curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
+    --data-urlencode 'username=intruso' \
+    --data-urlencode 'password=prueba-falsa' \
+    http://192.168.56.1:8088/login
+done
+```
+
+El panel debe mostrar los eventos web y, si el umbral configurado es tres dentro de 300 segundos, una alerta.
+
+### MySQL
+
+Desde Kali conecta al servicio MariaDB ficticio:
+
+```bash
+mariadb -h 192.168.56.1 -P 3307 -u consultor_demo -p proveedor_demo
+```
+
+Cuando solicite contraseña, escribe `DeceptionNet-Lab-Only-2026!`. Después consulta las tablas:
+
+```sql
+SHOW TABLES;
+SELECT id, empresa, estado FROM proveedores ORDER BY id;
+exit
+```
+
+La base tiene datos inventados y el usuario de demostración solo puede leer.
+
+## Registrar una empresa y su agente
+
+Entra con la cuenta administradora local y abre **Empresas y agentes**. Pulsa **Registrar empresa**, define nombre y credenciales, y crea el espacio. Luego selecciona esa empresa y abre **Gestionar agentes** para registrar el agente, generar su credencial y descargar el instalador.
+
+El agente empresarial disponible instala un señuelo **HTTP**; no reemplaza los señuelos SSH ni MySQL del laboratorio. Para instalarlo, ejecutar el instalador y cambiar manualmente el puerto web, sigue la guía opcional en [`docs/GUIA_PRESENTACION_EXTERNA.md`](docs/GUIA_PRESENTACION_EXTERNA.md).
+
+## Qué debes observar
+
+- En **Monitoreo en vivo**: sensor, IP de origen, hora, evento y alerta.
+- En una sesión SSH: comandos que enviaste al señuelo.
+- En **Defensa MTD**: puerto SSH anterior y nuevo después de una rotación aplicada.
+- Para empresas: eventos visibles solo al iniciar sesión en la empresa correspondiente.
+
+## Detener el laboratorio
+
+Pulsa `Ctrl+C` en la ventana del relé. Para detener también los contenedores, desde la raíz del proyecto ejecuta:
+
+```powershell
+docker compose stop
+```
+
+No uses `docker compose down -v` si quieres conservar los datos del laboratorio.
+
+## Documentación adicional
+
+El README contiene el recorrido esencial. Los detalles opcionales de Kali, arquitectura y presentación están en [`docs/`](docs/):
+
+- [`GUIA_KALI.md`](docs/GUIA_KALI.md): comandos completos, MTD y resolución de problemas.
+- [`GUIA_PRESENTACION_EXTERNA.md`](docs/GUIA_PRESENTACION_EXTERNA.md): recorrido de exposición y demostración de empresas.
+- [`ARQUITECTURA.md`](docs/ARQUITECTURA.md): componentes, redes y flujo técnico.
+- [`Guia_DeceptionNet_Demostracion.pdf`](docs/Guia_DeceptionNet_Demostracion.pdf): guía descargable para la presentación.
+
+## Seguridad y alcance
+
+Ejecuta estas pruebas solo en el laboratorio local. Mantén Kali en la red Host-Only y no uses credenciales personales. No subas `.env`, `.secrets/`, contraseñas ni credenciales de agentes al repositorio. Los honeypots, empresas y registros del proyecto son un laboratorio académico; no son sistemas de producción.
