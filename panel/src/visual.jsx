@@ -26,7 +26,6 @@ import {
   Server,
   Shield,
   ShieldCheck,
-  Sparkles,
   TerminalSquare,
   Users,
   X,
@@ -684,11 +683,11 @@ function Companies({ data, session, refresh, onExpired }) {
   const [agentCompany, setAgentCompany] = useState(null);
   useEffect(() => {
     if (agentCompany) {
-      const heading = document.querySelector('.agent-panel h2');
+      const heading = document.querySelector('.agent-workspace h2');
       if (heading) {
         heading.tabIndex = -1;
         heading.focus({ preventScroll: true });
-        heading.closest('.agent-panel').scrollIntoView({ block: 'start' });
+        heading.closest('.agent-workspace').scrollIntoView({ block: 'start' });
       }
     }
   }, [agentCompany]);
@@ -698,6 +697,11 @@ function Companies({ data, session, refresh, onExpired }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [created, setCreated] = useState(null);
+  useEffect(() => {
+    if (!created) return;
+    const timer = setTimeout(() => setCreated(null), 5000);
+    return () => clearTimeout(timer);
+  }, [created]);
   async function create(e) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -792,25 +796,6 @@ function Companies({ data, session, refresh, onExpired }) {
       {agentCompany && (
         <AgentsPanel key={agentCompany.id} company={agentCompany} session={session} onExpired={onExpired} />
       )}
-      <section className="card onboarding">
-        <div>
-          <span className="eyebrow">DEL REGISTRO A LA OBSERVACIÓN</span>
-          <h2>Una empresa se conecta en tres pasos</h2>
-        </div>
-        <div>
-          {[
-            ['01', 'Registra su espacio', 'Nombre y credenciales elegidos por ti.'],
-            ['02', 'Registra su agente', 'Genera su credencial y descarga el instalador de su señuelo web.'],
-            ['03', 'Observa su actividad', 'Entra con su usuario y consulta únicamente sus registros.'],
-          ].map(([n, t, d]) => (
-            <article key={n}>
-              <b>{n}</b>
-              <strong>{t}</strong>
-              <p>{d}</p>
-            </article>
-          ))}
-        </div>
-      </section>
       {open && (
         <Modal
           title="Registrar una empresa"
@@ -932,6 +917,11 @@ function Defense({ data, session, refresh, onExpired }) {
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [error, setError] = useState('');
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
   const local = session.tenant_id === 'lab',
     remote = ['empresa_a', 'empresa_b'].includes(session.tenant_id),
     allowed = session.rol === 'admin' && (local || remote),
@@ -1215,7 +1205,6 @@ function Dashboard({ session, onExit }) {
     [liveAlert, setLiveAlert] = useState(null),
     [detail, setDetail] = useState(null),
     [explain, setExplain] = useState(null),
-    [help, setHelp] = useState(false),
     [tab, setTab] = useState('events'),
     [sensor, setSensor] = useState(''),
     [origin, setOrigin] = useState(''),
@@ -1371,14 +1360,6 @@ function Dashboard({ session, onExit }) {
             </button>
           ))}
         </nav>
-        <div className="sidebar-guide">
-          <Sparkles size={22} />
-          <strong>Guía rápida</strong>
-          <p>Aprende a seguir una conexión y su alerta.</p>
-          <button onClick={() => setHelp(true)}>
-            Ver el recorrido <ArrowRight size={15} />
-          </button>
-        </div>
         <div className="sidebar-footer">
           <span className="avatar">{session.usuario.slice(0, 2).toUpperCase()}</span>
           <div>
@@ -1403,9 +1384,6 @@ function Dashboard({ session, onExit }) {
             </Tag>
             <button className="icon-button" onClick={refresh} aria-label="Actualizar datos">
               <RefreshCw size={17} className={loading ? 'spin' : ''} />
-            </button>
-            <button className="icon-button" aria-label="Ayuda del recorrido" onClick={() => setHelp(true)}>
-              <CircleHelp size={18} />
             </button>
             <button className="icon-button" aria-label="Cerrar sesión" onClick={logout}>
               <LogOut size={17} />
@@ -1534,72 +1512,6 @@ function Dashboard({ session, onExit }) {
           <div className="notice">
             Puedes consultar el registro original desde «Ver evento» o «Ver alerta» cuando esté disponible.
           </div>
-        </Modal>
-      )}
-      {help && (
-        <Modal title="Cómo mostrar tu proyecto" close={() => setHelp(false)} wide>
-          <p className="modal-intro">
-            Una explicación que tus compañeros pueden seguir mientras tú haces la prueba.
-          </p>
-          <ol className="help-steps">
-            {(local
-              ? [
-                  [
-                    'Presenta la empresa.',
-                    'Puedes registrar un espacio en Empresas. Para la prueba SSH usa el Laboratorio local, que ya tiene su señuelo conectado.',
-                  ],
-                  [
-                    'Abre Monitoreo en vivo y pulsa Presentar.',
-                    'Deja el panel abierto para observar los tres señuelos.',
-                  ],
-                  [
-                    'Inicia las pruebas desde otra ventana.',
-                    'Usa PowerShell para SSH y MySQL, y el navegador para el formulario web. La guía explica cada paso.',
-                  ],
-                  [
-                    'Explica la detección.',
-                    'La regla agrupa conexiones por origen. Al alcanzar el umbral dentro de su ventana, revisa la alerta y su evidencia en Actividad.',
-                  ],
-                  [
-                    'Comprueba la respuesta.',
-                    'En Defensa MTD observa el resultado, el puerto anterior y el nuevo. Las acciones enlazadas a alertas muestran su identificador.',
-                  ],
-                ]
-              : [
-                  [
-                    'Conecta el agente.',
-                    'En Empresas, abre Gestionar agentes. Registra tu agente, genera una credencial y descarga su instalador.',
-                  ],
-                  [
-                    'Comprueba el acceso.',
-                    'Abre en otra ventana la dirección del último puerto informado por el agente.',
-                  ],
-                  [
-                    'Sigue las solicitudes.',
-                    'En Monitoreo en vivo verás el conteo por origen y la alerta al alcanzar el umbral.',
-                  ],
-                  [
-                    'Cambia el puerto.',
-                    'En Defensa MTD, el administrador puede alternar entre los dos accesos web y comprobar el resultado.',
-                  ],
-                ]
-            ).map(([t, d]) => (
-              <li key={t}>
-                <b>{t}</b>
-                <span>{d}</span>
-              </li>
-            ))}
-          </ol>
-          <button
-            className="button primary"
-            onClick={() => {
-              setHelp(false);
-              navigate('demo');
-            }}
-          >
-            Ir al monitoreo
-            <ArrowRight size={17} />
-          </button>
         </Modal>
       )}
     </div>

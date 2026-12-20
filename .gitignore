@@ -7,3 +7,7 @@ node_modules/
 .secrets/
 dist/
 __pycache__/
+
+# Artefactos temporales de revisión y generación local.
+/output/
+/tmp/

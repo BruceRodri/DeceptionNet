@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import TracePanel from './TracePanel.jsx';
 
@@ -12,6 +12,11 @@ function AlertSettings({ session, rules, onSaved }) {
   const [message, setMessage] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
   async function save(e) {
     e.preventDefault();
     setBusy(true);
