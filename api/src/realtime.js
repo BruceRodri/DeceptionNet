@@ -48,6 +48,7 @@ export function createRealtime(server, repository, verifyToken) {
       escuchaDisponible = disponible;
       io.emit('canal:estado', { disponible });
     },
+    disconnectTenant(tenant) { io.in('tenant:'+tenant).disconnectSockets(true); },
     disconnectSession(hash) { io.in(`sesion:${hash}`).disconnectSockets(true); },
   };
 }

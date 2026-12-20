@@ -200,7 +200,7 @@ export function Summary({ data, navigate, showAlerts }) {
           number(data.overview.monitoreo.length),
           'Sensores vinculados',
           'mint',
-          () => navigate('companies'),
+          () => navigate('demo'),
         ],
   ];
   return (

@@ -2,10 +2,26 @@
 param([int]$Port=8090,[string]$CredentialFile,[switch]$PrepareOnly)
 $ErrorActionPreference='Stop'
 if ($Port -lt 1024 -or $Port -gt 65534) { throw 'El puerto debe estar entre 1024 y 65534.' }
-if (-not $PSBoundParameters.ContainsKey('Port') -and -not $PrepareOnly) {
- $choice=Read-Host 'Puerto web libre para este agente (Enter = 8090; reserva también el siguiente; otro agente puede usar 8092)'
- if ($choice) { $Port=[int]$choice }
- if ($Port -lt 1024 -or $Port -gt 65534) { throw 'Puerto fuera del rango permitido.' }
+$manualPort=$PSBoundParameters.ContainsKey('Port')
+function Test-DnFreePair([int]$Base) {
+ $first=$null
+ $next=$null
+ try {
+  $first=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Base)
+  $first.Server.ExclusiveAddressUse=$true
+  $first.Start()
+  $next=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,($Base+1))
+  $next.Server.ExclusiveAddressUse=$true
+  $next.Start()
+  return $true
+ } catch [Net.Sockets.SocketException] { return $false }
+ finally {
+  if ($next) { $next.Stop() }
+  if ($first) { $first.Stop() }
+ }
+}
+function Write-DnPorts([int]$Base) {
+ [IO.File]::WriteAllText((Join-Path $installRoot '.env'),"WEB_PORT=$Base`nWEB_PORT_ALT=$($Base+1)`n",$utf8)
 }
 $packageJson=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PACKAGE__'))
 $package=$packageJson | ConvertFrom-Json
@@ -37,19 +53,60 @@ $tokenPath=Join-Path $secretRoot 'agent_token'
 if ((Test-Path -LiteralPath $tokenPath) -and ((Get-Item -LiteralPath $tokenPath).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'El archivo de credencial no puede ser un enlace.'}
 [IO.File]::WriteAllText($tokenPath,$credential,$utf8)
 Remove-Variable credential
-[IO.File]::WriteAllText((Join-Path $installRoot '.env'),"WEB_PORT=$Port`nWEB_PORT_ALT=$($Port+1)`n",$utf8)
 Write-Host "Configuración preparada en: $installRoot"
-if ($PrepareOnly) { return }
+if ($PrepareOnly) { Write-DnPorts $Port; return }
 Push-Location $installRoot
+$mutex=[Threading.Mutex]::new($false,'Local\DeceptionNet-AgentInstall-Ports')
+$locked=$false
 try {
  docker info --format '{{.ServerVersion}}'
  if ($LASTEXITCODE -ne 0) {throw 'Abre Docker Desktop y vuelve a ejecutar el instalador.'}
  docker network inspect deceptionnet_agentes --format '{{.Name}}'
  if ($LASTEXITCODE -ne 0) {throw 'Inicia primero DeceptionNet central en este mismo Docker Desktop.'}
- docker compose up -d --build
- if ($LASTEXITCODE -ne 0) {throw 'No se inició el agente. Revisa el error; si el puerto está ocupado, elige otro.'}
+ try {$locked=$mutex.WaitOne([TimeSpan]::FromMinutes(4))}
+ catch [Threading.AbandonedMutexException] {$locked=$true}
+ if (-not $locked) {throw 'Hay otro instalador de agentes en curso. Inténtalo cuando termine.'}
+ $prefer=0
+ $running=@(docker compose ps --status running -q agente)
+ if ($LASTEXITCODE -ne 0) {throw 'No se pudo verificar el estado de este agente en Docker.'}
+ if ($running.Count -eq 1) {
+  $bound=docker inspect --format '{{json .NetworkSettings.Ports}}' $running[0]
+  if ($LASTEXITCODE -eq 0 -and $bound) {
+   $map=$bound | ConvertFrom-Json
+   if ($map.'2301/tcp'.Count -eq 1 -and $map.'2302/tcp'.Count -eq 1) {
+    $candidate=[int]$map.'2301/tcp'[0].HostPort
+    if ($candidate -ge 1024 -and $candidate -le 65534 -and [int]$map.'2302/tcp'[0].HostPort -eq ($candidate+1)) {$prefer=$candidate}
+   }
+  }
+ }
+ if ($manualPort) { $candidates=@($Port) }
+ else {
+  $available=@(8090..8998 | Where-Object {($_ % 2) -eq 0 -and $_ -ne $prefer})
+  $candidates=if ($prefer) { @($prefer)+$available } else { $available }
+ }
+ $started=$false
+ foreach ($pick in $candidates) {
+  if ($pick -ne $prefer -and -not (Test-DnFreePair $pick)) {continue}
+  Write-DnPorts $pick
+  Write-Host "Puertos seleccionados para este agente: $pick y $($pick+1)."
+  $output=@(& { $ErrorActionPreference='Continue'; docker compose up -d --build 2>&1 })
+  $code=$LASTEXITCODE
+  if ($code -eq 0) { $started=$true; $Port=$pick; break }
+  $log=($output | ForEach-Object { [string]$_ }) -join "`n"
+  if (-not $manualPort -and $log -match 'port is already allocated|address already in use|ports are not available|only one usage|failed to bind') {
+   Write-Host "La pareja $pick/$($pick+1) se ocupó. Buscando la siguiente libre."
+   continue
+  }
+  $output | ForEach-Object { Write-Host ([string]$_) }
+  throw 'No se inició el agente. Revisa el mensaje de Docker.'
+ }
+ if (-not $started) {throw 'No hay una pareja de puertos libre para este agente. Detén un agente que no uses o revisa Docker.'}
  docker compose restart agente
  if ($LASTEXITCODE -ne 0) {throw 'No se pudo reiniciar el agente con la credencial indicada.'}
- Write-Host "Servicios iniciados. Puertos MTD: http://127.0.0.1:$Port y http://127.0.0.1:$($Port+1). Consulta el activo en el panel."
- Write-Host 'En el panel revisa Gestionar agentes. Si no hay contacto, ejecuta: docker compose logs --tail 30 agente'
-} finally { Pop-Location }
+ Write-Host "Servicios iniciados. Accesos MTD: http://127.0.0.1:$Port y http://127.0.0.1:$($Port+1). Consulta el activo en el panel."
+ Write-Host 'Para liberar los puertos, entra a la carpeta mostrada y ejecuta: docker compose stop'
+} finally {
+ if ($locked) {$mutex.ReleaseMutex()}
+ $mutex.Dispose()
+ Pop-Location
+}

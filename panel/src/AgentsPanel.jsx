@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import AgentMtd from './AgentMtd.jsx';
+import CopyButton from './CopyButton.jsx';
 const API = import.meta.env.VITE_API_BASE || '';
-export default function AgentsPanel({ company, session, onExpired }) {
+export default function AgentsPanel({ company, session, onExpired, onGuide, onCatalogChange }) {
+  const canManage=session.tenant_id==='lab';
   const [agents, setAgents] = useState(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -77,21 +79,33 @@ export default function AgentsPanel({ company, session, onExpired }) {
       setMessage('Agente registrado. Ahora puedes generar su credencial.');
     });
   }
+  function saveInstaller(file) {
+    const url = URL.createObjectURL(new Blob([file.contenido], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.nombre;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   async function download(a) {
     await run(async () => {
       const file = await call(`/${a.id}/installer`);
-      const url = URL.createObjectURL(new Blob([file.contenido], { type: 'text/plain;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.nombre;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage('Instalador descargado. Abre «Cómo instalar y probar el agente» para continuar.');
+      saveInstaller(file);
+      setMessage('Instalador descargado. Ejecútalo en PowerShell y pega la credencial solo cuando te la pida.');
+    });
+  }
+  async function retire(a) {
+    if(!window.confirm('¿Eliminar a ' + a.nombre + ' (#' + a.id + ') de los agentes activos? Sus credenciales se revocarán. Se conserva su historial y no se desinstala de Windows.')) return;
+    await run(async () => {
+      await call('/' + a.id + '/retire',{});
+      if(String(secret?.agente_id) === String(a.id)) setSecret(null);
+      setMessage('Agente eliminado de la lista activa. Su historial se conserva.');
+      onCatalogChange?.();
     });
   }
   function state(a) {
-    if (!a.credenciales.some((c) => c.estado === 'vigente')) return 'Sin credencial vigente';
     if (!a.ultima_comunicacion) return 'Pendiente de instalación';
+    if (!a.credenciales.some((c) => c.estado === 'vigente')) return 'Sin credencial vigente';
     if (!a.contacto_reciente) return 'Sin contacto reciente';
     if (a.ultimo_estado === 'error') return 'Requiere revisión';
     return a.ultimo_estado === 'operativo'
@@ -122,7 +136,7 @@ export default function AgentsPanel({ company, session, onExpired }) {
         <div>
           <span className="eyebrow">CONTROL DE SENSORES</span>
           <h2>{company.nombre}</h2>
-          <p>Registra un agente, prepara su acceso y sigue su estado desde este panel.</p>
+          <p>{canManage?'Gestiona los agentes de esta empresa.':'Consulta el estado de tus agentes. El laboratorio gestiona su instalación y sus credenciales.'}</p>
         </div>
         <span className="agent-refresh"><i /> Estado sincronizado cada 5 s</span>
       </header>
@@ -130,6 +144,7 @@ export default function AgentsPanel({ company, session, onExpired }) {
         <span className="agent-scope-icon"><ShieldCheck size={19} /></span>
         <p><b>Sensor disponible: Web</b><span>El agente instala un señuelo HTTP. Los honeypots SSH y MySQL se administran desde Laboratorio local.</span></p>
       </div>
+      {canManage&&<>
       <div className="agent-setup-grid">
         <section className="agent-step-card">
           <span className="agent-step-index">01</span>
@@ -158,12 +173,13 @@ export default function AgentsPanel({ company, session, onExpired }) {
         <ol>
           <li>Registra el agente y genera su credencial. Guárdala en privado.</li>
           <li>Descarga el instalador y ejecútalo con PowerShell en el equipo que alojará el señuelo.</li>
-          <li>Elige una pareja de puertos libre y pega la credencial cuando el instalador la solicite.</li>
+          <li>El instalador elige dos puertos libres. Pega la credencial cuando te la solicite.</li>
           <li>Cuando el estado aparezca como operativo, abre la URL del señuelo y observa sus eventos en el panel.</li>
         </ol>
         <p>El instalador prepara un señuelo HTTP. Para consultar registros, ejecuta <code>docker compose logs --tail 30 agente</code> desde su carpeta. La regla inicial genera alerta con 10 solicitudes en 300 segundos.</p>
       </details>
-      {secret && (
+      </>}
+      {canManage&&secret && (
         <section className="agent-secret agent-secret-panel" role="status">
           <div><span className="eyebrow">ACCESO DEL AGENTE</span><strong>Guarda la credencial de {secret.agente}</strong>
           <p>Se muestra una sola vez. Copia y conserva el valor en un lugar privado; al cerrar este panel no se puede recuperar.</p></div>
@@ -181,6 +197,7 @@ export default function AgentsPanel({ company, session, onExpired }) {
           <button type="button" className="button" aria-pressed={reveal} onClick={() => setReveal((x) => !x)}>
             {reveal ? 'Ocultar valor' : 'Mostrar credencial'}
           </button>
+          <CopyButton label="Copiar credencial" value={secret.credencial}/>
           <small>Vence: {new Date(secret.vence_en).toLocaleString('es-EC')}</small>
           <button type="button" className="button" onClick={() => setSecret(null)}>
             Ya la guardé · Ocultar
@@ -202,7 +219,7 @@ export default function AgentsPanel({ company, session, onExpired }) {
           {agents && <span className="agent-count">{agents.length} {agents.length === 1 ? 'agente' : 'agentes'}</span>}
         </div>
         {!agents ? <p className="agent-loading">Cargando inventario…</p> : agents.length === 0 ? (
-          <div className="agent-empty"><span className="agent-empty-mark"><ShieldCheck size={22} /></span><div><strong>Aún no hay agentes en esta empresa</strong><p>Registra el primer agente arriba para preparar su señuelo Web.</p></div></div>
+          <div className="agent-empty"><span className="agent-empty-mark"><ShieldCheck size={22} /></span><div><strong>Aún no hay agentes en esta empresa</strong><p>El administrador del laboratorio puede registrar y conectar un agente.</p></div></div>
         ) : (
           <div className="agent-list">
             {agents.map((a) => {
@@ -218,15 +235,19 @@ export default function AgentsPanel({ company, session, onExpired }) {
                   <div><span>Sensor</span><strong>{a.sensores?.length ? a.sensores.map((s) => s.nombre).join(', ') : 'Web · pendiente del primer contacto'}</strong></div>
                 </div>
                 {a.ultimo_detalle && <p className="agent-diagnostic">{reasons[a.ultimo_detalle] || 'Revisa la conexión y los registros del agente.'}</p>}
+                {canManage&&<>
                 <div className="agent-actions">
-                  <button className="button primary" disabled={busy || !Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 365} onClick={() => issue(a)}>{hasCredential ? 'Renovar credencial' : 'Generar credencial'}</button>
-                  <button className="button" disabled={busy} onClick={() => download(a)}>Descargar instalador</button>
+                  {!operational && <button className="button primary" disabled={busy} onClick={() => onGuide(a)}>Instalar paso a paso</button>}
+                  <button className="button" disabled={busy || !Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 365} onClick={() => issue(a)}>{hasCredential ? 'Renovar credencial' : 'Generar solo la credencial'}</button>
+                  <button className="button" disabled={busy} onClick={() => download(a)}>Descargar solo el instalador</button>
+                  {!a.simulado && <button className="button" disabled={busy} onClick={() => retire(a)}>Eliminar agente</button>}
                 </div>
                 <details className="agent-credentials">
                   <summary>Credenciales y revocación <span>{a.credenciales.length}</span></summary>
                   {a.credenciales.length ? <ul>{a.credenciales.map((c) => <li key={c.id}><span>Credencial #{c.id} · <b>{c.estado}</b> · Vence {c.vence_en ? new Date(c.vence_en).toLocaleDateString('es-EC') : 'sin vencimiento'}</span>{c.estado === 'vigente' && <button type="button" className="button" disabled={busy} onClick={() => { if (window.confirm('¿Revocar esta credencial? Dejará de ser válida.')) run(async () => { await call(`/${a.id}/credentials/${c.id}/revoke`, {}); if (String(secret?.id) === String(c.id)) setSecret(null); setMessage('Credencial revocada.'); }); }}>Revocar</button>}</li>)}</ul> : <p>Aún no se han generado credenciales.</p>}
                 </details>
-                <AgentMtd agent={a} call={call} reload={load} />
+                </>}
+                <AgentMtd agent={a} call={call} reload={load} readOnly={!canManage} />
               </article>;
             })}
           </div>

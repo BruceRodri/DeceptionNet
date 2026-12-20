@@ -5,14 +5,19 @@ import {buildInstaller} from './agentInstaller.js';
 export function createAgentsRouter(pool,auth,repository){
  const router=express.Router({mergeParams:true});
  router.use(auth.requireAdmin);
+ router.use((req,res,next)=>{
+  if (req.user.tenant_id!=='lab' && !['GET','HEAD'].includes(req.method))
+   return res.status(403).json({error:'SOLO_ADMINISTRADOR_LOCAL',mensaje:'Solo el administrador del laboratorio puede gestionar agentes y credenciales.'});
+  next();
+ });
  router.use(async(req,res,next)=>{
   const tenant=req.params.tenant;
   if(tenant==='lab')return res.status(403).json({error:'AGENTES_SOLO_EMPRESAS',mensaje:'Los agentes solo se registran en empresas creadas. LAB_LOCAL usa sus propios señuelos.'});
   if(req.user.tenant_id!=='lab'&&req.user.tenant_id!==tenant)return res.status(403).json({error:'PROHIBIDO'});
-  try{if(!(await pool.query('SELECT id FROM organizaciones WHERE id=$1',[tenant])).rows.length)return res.status(404).json({error:'EMPRESA_NO_ENCONTRADA'});next()}catch(e){next(e)}
+  try{if(!(await pool.query('SELECT id FROM organizaciones WHERE id=$1 AND desactivada_en IS NULL',[tenant])).rows.length)return res.status(404).json({error:'EMPRESA_NO_ENCONTRADA'});next()}catch(e){next(e)}
  });
  router.get('/',async(req,res,next)=>{try{
-  const agents=await pool.query("SELECT id,nombre,ultima_comunicacion,ultimo_estado,ultimo_detalle,mtd_puerto,puerto_web_base, (ultima_comunicacion > now()-interval '30 seconds') AS contacto_reciente FROM agentes WHERE tenant_id=$1 ORDER BY id",[req.params.tenant]);
+  const agents=await pool.query("SELECT id,nombre,simulado,instalador_preparado_en,ultima_comunicacion,ultimo_estado,ultimo_detalle,mtd_puerto,puerto_web_base, (ultima_comunicacion > now()-interval '30 seconds') AS contacto_reciente FROM agentes WHERE tenant_id=$1 AND retirado_en IS NULL ORDER BY id",[req.params.tenant]);
   const creds=await pool.query(`SELECT id,agente_id,creada_en,vence_en,revocada_en,
    CASE WHEN revocada_en IS NOT NULL THEN 'revocada' WHEN vence_en<=now() THEN 'vencida' ELSE 'vigente' END AS estado
    FROM agentes_credenciales WHERE tenant_id=$1 ORDER BY id DESC`,[req.params.tenant]);
@@ -37,10 +42,11 @@ export function createAgentsRouter(pool,auth,repository){
    res.json({data:rows.slice(0,5),mas:rows.length>5});
   }catch(e){next(e)}
  });
- router.get('/:agent/installer',async(req,res,next)=>{
+ router.get('/:agent/installer',(req,res,next)=>req.user.tenant_id==='lab'?next():res.status(403).json({error:'SOLO_ADMINISTRADOR_LOCAL'}),async(req,res,next)=>{
   if(!/^[1-9][0-9]{0,18}$/.test(req.params.agent))return res.status(400).json({error:'ID_INVALIDO'});
-  try{const a=(await pool.query('SELECT id,nombre FROM agentes WHERE tenant_id=$1 AND id=$2',[req.params.tenant,req.params.agent])).rows[0];if(!a)return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'});
+  try{const a=(await pool.query('SELECT id,nombre FROM agentes WHERE tenant_id=$1 AND id=$2 AND retirado_en IS NULL',[req.params.tenant,req.params.agent])).rows[0];if(!a)return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'});
    const script=buildInstaller(req.params.tenant,a.id);
+   await pool.query('UPDATE agentes SET instalador_preparado_en=COALESCE(instalador_preparado_en,now()) WHERE tenant_id=$1 AND id=$2 AND retirado_en IS NULL',[req.params.tenant,a.id]);
    await auth.audit(req.user.id,'agente.instalador','descargado',JSON.stringify({empresa:req.params.tenant,agente:a.id}));
    res.json({nombre:`Instalar-agente-${a.id}.ps1`,contenido:script});
   }catch(e){next(e)}
@@ -52,7 +58,7 @@ export function createAgentsRouter(pool,auth,repository){
   const {puerto,clave}=req.body||{};
   if(![2301,2302].includes(puerto)||typeof clave!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(clave)||!(/^[1-9][0-9]{0,18}$/.test(req.params.agent)))return res.status(400).json({mensaje:'Puerto o clave inválidos.'});
   let c;try{c=await pool.connect();await c.query('BEGIN');
-   const a=(await c.query('SELECT id,mtd_puerto,ultima_comunicacion FROM agentes WHERE tenant_id=$1 AND id=$2',[req.params.tenant,req.params.agent])).rows[0];
+   const a=(await c.query('SELECT id,mtd_puerto,ultima_comunicacion FROM agentes WHERE tenant_id=$1 AND id=$2 AND retirado_en IS NULL FOR UPDATE',[req.params.tenant,req.params.agent])).rows[0];
    if(!a){await c.query('ROLLBACK');return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'})}
    if(!a.mtd_puerto){await c.query('ROLLBACK');return res.status(409).json({mensaje:'Instala o actualiza el agente con el instalador MTD antes de solicitar cambios.'})}
    await c.query("UPDATE agente_ordenes SET estado=CASE WHEN estado='pendiente' THEN 'caducada' ELSE 'sin_confirmacion' END WHERE tenant_id=$1 AND agente_id=$2 AND estado IN ('pendiente','entregada') AND vence_en<=now()",[req.params.tenant,req.params.agent]);
@@ -75,12 +81,28 @@ export function createAgentsRouter(pool,auth,repository){
   if(!/^[1-9][0-9]{0,18}$/.test(req.params.agent)||!Number.isInteger(dias)||dias<1||dias>365||Object.keys(req.body).some(k=>k!=='dias'))return res.status(400).json({mensaje:'Elige una vigencia de 1 a 365 días.'});
   let c;try{c=await pool.connect();await c.query('BEGIN');
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`agent-credential:${req.params.tenant}:${req.params.agent}`]);
-   const a=await c.query('SELECT id FROM agentes WHERE tenant_id=$1 AND id=$2',[req.params.tenant,req.params.agent]);
+   const a=await c.query('SELECT id FROM agentes WHERE tenant_id=$1 AND id=$2 AND retirado_en IS NULL FOR UPDATE',[req.params.tenant,req.params.agent]);
    if(!a.rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'})}
    const token='dnag_'+crypto.randomBytes(32).toString('base64url');const hash=crypto.createHash('sha256').update(token,'ascii').digest();
    await c.query('UPDATE agentes_credenciales SET revocada_en=now() WHERE tenant_id=$1 AND agente_id=$2 AND revocada_en IS NULL',[req.params.tenant,req.params.agent]);
    const result=(await c.query(`INSERT INTO agentes_credenciales(tenant_id,agente_id,token_hash,vence_en) VALUES ($1,$2,$3,now()+($4*interval '1 day')) RETURNING id,vence_en`,[req.params.tenant,req.params.agent,hash,dias])).rows[0];
    await c.query("INSERT INTO auditoria_local(usuario_id,accion,resultado,detalle) VALUES ($1,'agente.credencial','emitida',$2)",[req.user.id,JSON.stringify({empresa:req.params.tenant,agente:req.params.agent,credencial:result.id})]);await c.query('COMMIT');res.status(201).json({...result,credencial:token});
+  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e)}finally{c?.release()}
+ });
+ router.post('/:agent/retire',async(req,res,next)=>{
+  if(!/^[1-9][0-9]{0,18}$/.test(req.params.agent))return res.status(400).json({error:'ID_INVALIDO'});
+  const args=[req.params.tenant,req.params.agent];
+  let c;try{c=await pool.connect();await c.query('BEGIN');
+   const {rows:[agent]}=await c.query('SELECT id,simulado,retirado_en FROM agentes WHERE tenant_id=$1 AND id=$2 FOR UPDATE',args);
+   if(!agent){await c.query('ROLLBACK');return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'});}
+   if(agent.simulado){await c.query('ROLLBACK');return res.status(409).json({mensaje:'Los agentes de demostración no se pueden eliminar aquí.'});}
+   if(agent.retirado_en){await c.query('COMMIT');return res.json({estado:'retirado'});}
+   const active=await c.query("SELECT 1 FROM agente_ordenes WHERE tenant_id=$1 AND agente_id=$2 AND estado IN ('pendiente','entregada') AND vence_en>now()",args);
+   if(active.rowCount){await c.query('ROLLBACK');return res.status(409).json({mensaje:'Todavía hay una rotación en curso. Espera a que termine e inténtalo de nuevo.'});}
+   await c.query('UPDATE agentes SET retirado_en=now() WHERE tenant_id=$1 AND id=$2',args);
+   await c.query('UPDATE agentes_credenciales SET revocada_en=now() WHERE tenant_id=$1 AND agente_id=$2 AND revocada_en IS NULL',args);
+   await c.query("INSERT INTO auditoria_local(usuario_id,accion,resultado,detalle,tenant_id) VALUES($1,'agente.retiro','retirado',$2,$3)",[req.user.id,JSON.stringify({agente:agent.id}),req.params.tenant]);
+   await c.query('COMMIT');res.json({estado:'retirado'});
   }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e)}finally{c?.release()}
  });
  router.post('/:agent/credentials/:credential/revoke',async(req,res,next)=>{

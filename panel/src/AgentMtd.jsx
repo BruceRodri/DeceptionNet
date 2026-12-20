@@ -9,7 +9,7 @@ const states = {
   caducada: 'Caducada sin entregar',
   sin_confirmacion: 'Sin confirmación',
 };
-export default function AgentMtd({ agent, call, reload }) {
+export default function AgentMtd({ agent, call, reload, readOnly = false }) {
   const [orders, setOrders] = useState([]),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -65,7 +65,7 @@ export default function AgentMtd({ agent, call, reload }) {
   return (
     <section className="agent-mtd">
       <span className="eyebrow">MTD WEB DE ESTA EMPRESA</span>
-      <h4>Cambia el punto de entrada web</h4>
+      <h4>{readOnly?"Acceso web del agente":"Cambia el punto de entrada web"}</h4>
       {base && current ? (
         <>
           <p role="status">
@@ -79,27 +79,26 @@ export default function AgentMtd({ agent, call, reload }) {
                 <a href={`http://127.0.0.1:${base + port - 2301}`} target="_blank" rel="noreferrer">
                   Abrir puerto {base + port - 2301} ↗
                 </a>
-                <button
+                {!readOnly&&<button
                   className="button"
                   disabled={busy || waiting || current === port || !valid || !agent.contacto_reciente}
                   onClick={() => change(port)}
                 >
                   {current === port ? 'Último acceso activo' : 'Cambiar a este puerto'}
-                </button>
+                </button>}
               </div>
             ))}
           </div>
-          <p className="card-note">
+          {!readOnly&&<p className="card-note">
             Pulsa «Cambiar a este puerto», espera «Aplicada» y prueba ambos enlaces. El anterior debe dejar de aceptar
             conexiones nuevas y el nuevo debe responder. El agente comprueba el acceso nuevo antes de cerrar el anterior. Prueba ambas
             direcciones. No es un bloqueo general de IP. Las direcciones corresponden al equipo donde se
             instaló el agente.
-          </p>
+          </p>}
         </>
       ) : (
         <p>
-          Descarga el instalador actualizado y ejecútalo para habilitar MTD. Reserva dos puertos consecutivos
-          libres (por ejemplo, 8090 y 8091).
+          {readOnly?'El laboratorio debe instalar y conectar este agente.':'Instala y conecta el agente. El instalador elige dos puertos libres.'}
         </p>
       )}
       <p className="card-note">

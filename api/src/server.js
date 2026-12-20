@@ -42,6 +42,7 @@ auth.companiesRouter=createCompaniesRouter(authPool,auth);
 const server = createServer(createApp(repository,auth));
 const realtime = createRealtime(server, repository, auth.verify);
 auth.setLogoutHandler(hash=>realtime.disconnectSession(hash));
+auth.disconnectTenant=tenant=>realtime.disconnectTenant(tenant);
 const stopListener = startAlertListener(config, realtime);
 server.listen(3000, '0.0.0.0', () => console.log('API LOCAL INICIADA EN EL PUERTO 3000'));
 process.on('SIGTERM', () => { stopListener(); realtime.io.close(() => server.close(() => {Object.values(pools).forEach(pool=>pool.end());authPool.end();})); });

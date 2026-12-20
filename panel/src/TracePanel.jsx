@@ -458,9 +458,9 @@ export default function TracePanel({ data, session, liveAlert, onDetail, onDefen
               Ver alerta <ArrowRight size={14} />
             </button>
           )}
-          <button onClick={onDefense}>
-            {local ? 'Ver MTD' : 'Defensa web'} <ArrowRight size={14} />
-          </button>
+          {onDefense&&<button onClick={onDefense}>
+            Ver MTD <ArrowRight size={14} />
+          </button>}
         </div>
       </div>
       <p className="trace-limit">

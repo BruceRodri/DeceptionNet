@@ -31,12 +31,15 @@ class Repositorio:
                 evento_id = fila[0]
                 alertas = []
                 for regla in detector.reglas_para(evento):
-                    # Solo el laboratorio local tiene reglas configurables desde el panel.
+                    configuracion = None
                     if evento.tenant_id == "lab":
                         cur.execute("SELECT umbral, ventana_segundos FROM configuracion_alertas WHERE regla=%s", (regla.nombre,))
                         configuracion = cur.fetchone()
-                        if configuracion:
-                            regla = replace(regla, umbral=configuracion[0], ventana_segundos=configuracion[1])
+                    elif regla.nombre == "multiples_conexiones_web":
+                        cur.execute("SELECT umbral, ventana_segundos FROM configuracion_alertas_empresa WHERE tenant_id=%s", (evento.tenant_id,))
+                        configuracion = cur.fetchone()
+                    if configuracion:
+                        regla = replace(regla, umbral=configuracion[0], ventana_segundos=configuracion[1])
                     # USAR EL EXTREMO MAS RECIENTE DE LA VENTANA AUNQUE LOS EVENTOS LLEGUEN FUERA DE ORDEN.
                     cur.execute('''SELECT max(fecha_evento) FROM eventos WHERE tenant_id=%s AND sensor=%s AND tipo=%s
                         AND ip_origen=%s AND simulado=%s''',

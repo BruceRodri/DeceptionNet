@@ -39,6 +39,10 @@ import { CompanyMap, SignalBoard, Summary, Trend } from './Signals.jsx';
 import NetworkArt from './NetworkArt.jsx';
 import MonitorExterno from './MonitorExterno.jsx';
 import AgentsPanel from './AgentsPanel.jsx';
+import InstallGuide, {InstallSteps} from './InstallGuide.jsx';
+import CopyButton from './CopyButton.jsx';
+import ProfileCard from './ProfileCard.jsx';
+import CompanyAlertSettings from './CompanyAlertSettings.jsx';
 
 const API = import.meta.env.VITE_API_BASE || '';
 const names = {
@@ -208,9 +212,10 @@ function Modal({ title, children, close, wide = false }) {
   );
 }
 function Login({ onLogin }) {
+  const [activating, setActivating] = useState(false), [notice, setNotice] = useState('');
   const [visible, setVisible] = useState(false);
   const [setup, setSetup] = useState(null),
-    [usuario, setUsuario] = useState('admin'),
+    [usuario, setUsuario] = useState(''),
     [password, setPassword] = useState(''),
     [codigo, setCodigo] = useState(''),
     [error, setError] = useState(''),
@@ -228,6 +233,18 @@ function Login({ onLogin }) {
   useEffect(check, []);
   async function submit(e) {
     e.preventDefault();
+    if (activating) {
+      const data = Object.fromEntries(new FormData(e.currentTarget));
+      setError(''); setNotice('');
+      if (password !== data.confirm) {setError('Las contraseñas no coinciden.'); return;}
+      setBusy(true);
+      try {
+        await request('/api/auth/activate-company', '', {body:{codigo,usuario,password}});
+        setActivating(false); setPassword(''); setCodigo('');
+        setNotice('Cuenta activada. Inicia sesión con el usuario y la contraseña que elegiste.');
+      } catch (err) {setError(err.message);} finally {setBusy(false);}
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -237,9 +254,7 @@ function Login({ onLogin }) {
         });
         setSetup(false);
       }
-      onLogin(
-        await request('/api/auth/login', '', { body: { usuario: setup ? 'admin' : usuario, password } }),
-      );
+      onLogin(await request('/api/auth/login', '', { body: {usuario:setup?'admin':usuario,password} }));
     } catch (e) {
       setError(e.status === 401 ? 'Usuario o contraseña incorrectos.' : e.message);
     } finally {
@@ -267,16 +282,32 @@ function Login({ onLogin }) {
           <div className="mobile-brand">
             <Brand />
           </div>
-          <h2>{setup ? 'Prepara tu laboratorio' : 'Iniciar sesión'}</h2>
+          <h2>{activating ? 'Activa tu cuenta de empresa' : setup ? 'Prepara tu laboratorio' : 'Iniciar sesión'}</h2>
           <p>
             {setup
               ? 'Define la contraseña de la cuenta administradora local.'
-              : 'Usa tu cuenta del laboratorio o de una empresa.'}
+              : activating ? 'Usa el código que te entregó el administrador del laboratorio.' : 'Usa tu cuenta del laboratorio o de una empresa.'}
           </p>
           {setup === null && !error && <p>Conectando con el laboratorio…</p>}
+          {notice && <p role="status">{notice}</p>}
           {setup !== null && (
             <form onSubmit={submit}>
-              {setup ? (
+              {activating ? (
+                <>
+                  <label>Código de activación
+                    <input type="password" autoComplete="off" maxLength={60} required value={codigo} onChange={(e) => setCodigo(e.target.value)} />
+                  </label>
+                  <label>Elige tu usuario
+                    <input autoComplete="username" minLength={3} maxLength={60} pattern="[a-zA-Z0-9_]+" required value={usuario} onChange={(e) => setUsuario(e.target.value)} />
+                  </label>
+                  <label>Elige tu contraseña
+                    <input type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  </label>
+                  <label>Repite tu contraseña
+                    <input name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={128} required />
+                  </label>
+                </>
+              ) : setup ? (
                 <>
                   <label>
                     Código de configuración
@@ -340,10 +371,17 @@ function Login({ onLogin }) {
                 </p>
               )}
               <button type="submit" className="button primary full" disabled={busy}>
-                {busy ? 'Conectando…' : setup ? 'Configurar y entrar' : 'Entrar al panel'}
+                {busy ? 'Conectando…' : activating ? 'Activar mi cuenta' : setup ? 'Configurar y entrar' : 'Entrar al panel'}
                 <ArrowRight size={18} />
               </button>
             </form>
+          )}
+          {setup === false && (
+            <button type="button" className="button full" disabled={busy} onClick={() => {
+              setActivating(!activating); setError(''); setNotice(''); setPassword(''); setCodigo('');
+            }}>
+              {activating ? 'Volver al inicio de sesión' : 'Activar cuenta de empresa'}
+            </button>
           )}
           {setup === null && error && (
             <>
@@ -371,6 +409,7 @@ const nav = [
   ['activity', Activity, 'Actividad en vivo'],
   ['defense', ShieldCheck, 'Defensa MTD'],
   ['companies', Building2, 'Empresas'],
+  ['company-alerts', Bell, 'Reglas de alerta'],
 ];
 function Severity({ rows = [] }) {
   const total = rows.reduce((s, r) => s + r.cantidad, 0),
@@ -455,15 +494,11 @@ function Overview({ data, live, navigate, onDetail, onViewSensor }) {
           <h1>Centro de seguridad</h1>
           <p>
             {empty
-              ? 'Conecta un agente para empezar a recibir solicitudes web.'
+              ? 'Cuando el laboratorio conecte tu agente, aquí verás las solicitudes web.'
               : 'Sigue lo que llega a tus señuelos, las reglas que se activan y la respuesta del sistema.'}
           </p>
         </div>
-        {empty && (
-          <button className="button primary" onClick={() => navigate('companies')}>
-            <Radio size={18} /> Conectar un agente <ArrowRight size={16} />
-          </button>
-        )}
+
       </div>
       <Summary
         data={data}
@@ -475,7 +510,7 @@ function Overview({ data, live, navigate, onDetail, onViewSensor }) {
         live={live}
         onViewSensor={onViewSensor}
         compact
-        manage={lab ? null : () => navigate('companies')}
+        manage={null}
       />
       <div className="chart-layout">
         <Trend rows={data.overview.tendencia} />
@@ -678,199 +713,157 @@ function ActivityView({ data, tab, setTab, sensor, setSensor, origin, setOrigin,
     </>
   );
 }
-function Companies({ data, session, refresh, onExpired }) {
-  const [selected, setSelected] = useState(session.tenant_id);
-  const [agentCompany, setAgentCompany] = useState(null);
-  useEffect(() => {
-    if (agentCompany) {
-      const heading = document.querySelector('.agent-workspace h2');
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-        heading.closest('.agent-workspace').scrollIntoView({ block: 'start' });
-      }
-    }
-  }, [agentCompany]);
-  const list = data.companies.data;
-  const selectedCompany = list.find((o) => o.id === selected) || list[0];
-  const [open, setOpen] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [created, setCreated] = useState(null);
-  useEffect(() => {
-    if (!created) return;
-    const timer = setTimeout(() => setCreated(null), 5000);
-    return () => clearTimeout(timer);
-  }, [created]);
+function Companies({ data, session, refresh, onExpired, installDrafts }) {
+  const [selected,setSelected]=useState(session.tenant_id);
+  const [agentCompany,setAgentCompany]=useState(null);
+  const [wizard,setWizard]=useState(null),[account,setAccount]=useState(null),[change,setChange]=useState(null);
+  const [busy,setBusy]=useState(false),[guideBusy,setGuideBusy]=useState(false);
+  const [error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [invites,setInvites]=useState({}),[optimistic,setOptimistic]=useState({});
+  const {data:companies,puede_registrar:labAdmin}=data.companies;
+  useEffect(()=>{
+    setOptimistic(prev=>{
+      const pending=Object.fromEntries(Object.entries(prev).filter(([id,disabled])=>
+        !companies.some(c=>c.id===id && Boolean(c.desactivada_en)===disabled)));
+      return Object.keys(pending).length===Object.keys(prev).length ? prev : pending;
+    });
+  },[companies]);
+  const disabled=c=>optimistic[c.id]??Boolean(c.desactivada_en);
+  const active=companies.filter(c=>!disabled(c));
+  const archived=companies.filter(disabled);
+  const company=active.find(c=>c.id===selected)||active[0];
+  const companySelected=Boolean(agentCompany && agentCompany.id===company?.id);
+  const pendingAccount=c=>['pendiente','vencida'].includes(c?.activacion);
+  const missingAgent=company?.agentes?.find(a=>!a.reciente);
+  function resetFeedback(){setError('');setNotice('');}
+  function closeWizard(){if(!busy&&!guideBusy){setWizard(null);setError('');refresh();}}
+  function openGuide(c,a){resetFeedback();setWizard({company:c,agent:a});}
+  function keepInvite(v) {
+    if(v.codigo_activacion)setInvites(prev=>({...prev,[v.id]:{codigo_activacion:v.codigo_activacion,vence_en:v.vence_en}}));
+  }
+  async function run(fn) {
+    setBusy(true);setError('');
+    try {await fn();}
+    catch(e){if(e.status===401)onExpired();setError(e.message);}
+    finally{setBusy(false);}
+  }
   async function create(e) {
     e.preventDefault();
-    const form = e.currentTarget,
-      fields = Object.fromEntries(new FormData(form));
-    if (fields.password !== fields.confirm) {
-      setError('Las contraseñas no coinciden.');
-      return;
-    }
-    delete fields.confirm;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await request('/api/companies', session.token, { body: fields });
-      form.reset();
-      setCreated(result);
-      setSelected(result.id);
-      setAgentCompany(null);
-      setOpen(false);
+    const fields=new FormData(e.currentTarget);
+    const nombre=fields.get('nombre'), nombre_agente=fields.get('nombre_agente');
+    await run(async()=>{
+      const v=await request('/api/companies',session.token,{body:{nombre,nombre_agente}});
+      keepInvite(v);
+      setSelected(v.id); setAgentCompany(null);
+      setWizard({company:v,agent:v.agente});
       refresh();
-    } catch (e) {
-      if (e.status === 401) onExpired();
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <h1>Empresas y agentes</h1>
-          <p>Cada agente envía la actividad de sus señuelos a una sola empresa.</p>
-        </div>
-        {data.companies.puede_registrar && (
-          <button
-            className="button primary"
-            onClick={() => {
-              setError('');
-              setOpen(true);
-            }}
-          >
-            <Plus size={18} /> Registrar empresa
+  async function renew() {
+    if(!window.confirm('El código anterior dejará de funcionar. ¿Generar otro?'))return;
+    await run(async()=>{
+      const v=await request('/api/companies/'+encodeURIComponent(account.id)+'/activation',session.token,{body:{}});
+      keepInvite(v);refresh();
+    });
+  }
+  async function changeStatus(e){
+    e.preventDefault();
+    if(!change||busy)return;
+    const {company:c,restore}=change;
+    await run(async()=>{
+      const v=await request('/api/companies/'+encodeURIComponent(c.id)+(restore?'/reactivate':'/deactivate'),session.token,{body:{}});
+      setOptimistic(prev=>({...prev,[c.id]:!restore}));
+      if(restore){
+        keepInvite(v);setSelected(c.id);
+        setNotice(c.nombre+' volvió al mapa. Si vas a reconectar sus agentes, genera credenciales nuevas.');
+      }else{
+        setInvites(prev=>{const copy={...prev}; delete copy[c.id];return copy;});
+        if(selected===c.id)setSelected(session.tenant_id);
+        setNotice(c.nombre+' está en Empresas desactivadas. Su historial se conserva.');
+      }
+      setAgentCompany(null);setChange(null);refresh();
+    });
+  }
+  const invite=account && invites[account.id];
+  const currentInvite=invite && Date.parse(invite.vence_en)>Date.now() ? invite : null;
+  return <>
+    <div className="page-heading">
+      <div><h1>Empresas y agentes</h1><p>Gestiona la cuenta de cada empresa y los agentes que tiene conectados.</p></div>
+      {labAdmin&&<button className="button primary" type="button" onClick={()=>{resetFeedback();setWizard({});}}><Plus size={18}/> Registrar empresa</button>}
+    </div>
+    {notice&&<p className="success-message" role="status">{notice}</p>}
+    <CompanyMap companies={active} selected={selected} admin={session.rol==='admin'} select={c=>{
+      setSelected(c.id);setAgentCompany(null);resetFeedback();
+    }}/>
+    {company && company.id!=='lab' && <section className="card dn-company-actions" aria-label="Gestión de la empresa">
+      <header><h2>{companyName(company)}</h2></header>
+      <div className="dn-company-row">
+        <div><strong>Agente</strong><small>{!company.agentes?.length?'Sin agentes':missingAgent?'Instalación o conexión pendiente':'Conectado'}</small></div>
+        <div className="dn-company-buttons">
+          {labAdmin&&missingAgent&&<button className="button primary" type="button" onClick={()=>openGuide(company,missingAgent)}>{missingAgent.ultima_comunicacion?'Comprobar conexión':missingAgent.instalador_preparado_en?'Retomar instalación':'Continuar instalación'}</button>}
+          <button className="button" type="button" aria-expanded={!!companySelected} onClick={()=>setAgentCompany(companySelected?null:company)}>
+            {companySelected?'Cerrar agentes':labAdmin?'Gestionar agentes':'Ver agentes'}
           </button>
-        )}
+        </div>
       </div>
-      {created && (
-        <div className="success-message" role="status">
-          <CheckCircle2 size={23} />
-          <div>
-            <strong>{created.nombre} ya tiene su espacio</strong>
-            <p>
-              Usuario administrador: <b>{created.usuario}</b>. Cierra esta sesión y entra con las credenciales
-              que elegiste. Puedes registrar un agente y generar su credencial desde Gestionar agentes.
-              Descarga el instalador desde Gestionar agentes para conectar su señuelo web en este equipo.
-            </p>
+      {labAdmin&&company.id.startsWith('org_')&&<>
+        <div className="dn-company-row">
+          <div><strong>Cuenta del administrador</strong><small>{pendingAccount(company)?'Pendiente de activar':'Activada'}</small></div>
+          <div className="dn-company-buttons">
+            {pendingAccount(company)&&<button className="button" type="button" onClick={()=>{resetFeedback();setAccount(company);}}>Activar cuenta</button>}
           </div>
-          <button className="icon-button" aria-label="Cerrar confirmación" onClick={() => setCreated(null)}>
-            <X size={18} />
-          </button>
         </div>
-      )}
-      <CompanyMap
-        companies={list}
-        selected={selected}
-        select={(o) => {
-          setSelected(o.id);
-          setAgentCompany(null);
-        }}
-        admin={session.rol === 'admin'}
-      />
-      {selectedCompany && (
-        <section className="card selected-company">
-          <div>
-            <h2>{companyName(selectedCompany)}</h2>
-            <p>
-              {selectedCompany.id === 'lab'
-                ? 'LAB_LOCAL contiene los señuelos de demostración. Para crear un agente, registra primero una empresa.'
-                : selectedCompany.id === session.tenant_id
-                  ? 'Estás viendo la actividad de esta empresa.'
-                  : 'Entra con la cuenta de esta empresa para ver sus eventos y alertas.'}
-            </p>
-          </div>
-          {session.rol === 'admin' && selectedCompany.id !== 'lab' && (
-            <button
-              className="button primary"
-              aria-expanded={!!agentCompany}
-              onClick={() => setAgentCompany(agentCompany ? null : selectedCompany)}
-            >
-              {agentCompany ? 'Cerrar gestión de agentes' : 'Gestionar agentes'}
-            </button>
-          )}
-        </section>
-      )}
-      {agentCompany && (
-        <AgentsPanel key={agentCompany.id} company={agentCompany} session={session} onExpired={onExpired} />
-      )}
-      {open && (
-        <Modal
-          title="Registrar una empresa"
-          close={() => {
-            if (!busy) setOpen(false);
-          }}
-        >
-          <p className="modal-intro">
-            Crea su espacio y una cuenta de administrador. La contraseña se guarda como hash. El registro no
-            instala agentes ni genera actividad.
-          </p>
+        <div className="dn-company-row dn-company-footer">
+          <button className="button" type="button" onClick={()=>{resetFeedback();setChange({company,restore:false});}}>Desactivar empresa</button>
+        </div>
+      </>}
+    </section>}
+    {companySelected&&<AgentsPanel key={agentCompany.id} company={agentCompany} session={session} onExpired={onExpired}
+      onGuide={agent=>openGuide(agentCompany,agent)} onCatalogChange={refresh}/>}
+    {labAdmin&&archived.length>0&&<details className="card dn-archived">
+      <summary>Empresas desactivadas ({archived.length})</summary>
+      <ul>{archived.map(c=><li key={c.id}>
+        <strong>{c.nombre}</strong><button className="button" type="button" onClick={()=>{resetFeedback();setChange({company:c,restore:true});}}>Reactivar empresa</button>
+      </li>)}</ul>
+    </details>}
+    {change&&<Modal title={change.restore?'Reactivar empresa':'Desactivar empresa'} close={()=>{if(!busy){setChange(null);setError('');}}}>
+      <p><strong>{change.company.nombre}</strong></p>
+      <p>{change.restore
+        ? 'Volverá al mapa y su administrador podrá entrar con su cuenta. Las credenciales de los agentes deberán generarse de nuevo.'
+        : 'Saldrá del mapa y perderá el acceso. Sus eventos y alertas se conservan. Docker no se detiene automáticamente.'}</p>
+      <form onSubmit={changeStatus}>{error&&<p className="error-message" role="alert">{error}</p>}
+        <div className="form-actions"><button className="button" type="button" disabled={busy} onClick={()=>setChange(null)}>Cancelar</button>
+          <button className="button primary" disabled={busy}>{busy?'Guardando…':change.restore?'Confirmar reactivación':'Confirmar desactivación'}</button>
+        </div>
+      </form>
+    </Modal>}
+    {account&&<Modal title="Activar cuenta" close={()=>{if(!busy){setAccount(null);setError('');}}}>
+      <p>Solo se usa una vez. En el inicio de sesión, el administrador de <strong>{account.nombre}</strong> pulsa <strong>Activar cuenta de empresa</strong> y crea su usuario y contraseña.</p>
+      {currentInvite?<>
+        <details><summary>Mostrar código</summary><code style={{overflowWrap:'anywhere'}}>{currentInvite.codigo_activacion}</code></details>
+        <CopyButton label="Copiar código de activación" value={currentInvite.codigo_activacion}/>
+      </>:<p>No se puede recuperar el código anterior. Puedes emitir otro.</p>}
+      {error&&<p className="error-message" role="alert">{error}</p>}
+      <div className="form-actions"><button className="button" type="button" disabled={busy} onClick={renew}>Generar código nuevo</button>
+        <button className="button primary" type="button" disabled={busy} onClick={()=>setAccount(null)}>Cerrar</button></div>
+    </Modal>}
+    {wizard&&<Modal title={wizard.agent?'Instalar agente':'Registrar empresa'} close={closeWizard}>
+      {wizard.agent?<InstallGuide key={wizard.agent.id} company={wizard.company} agent={wizard.agent}
+        session={session} onBusy={setGuideBusy} onExpired={onExpired} close={closeWizard} drafts={installDrafts.current}/>:
+        <>
+          <InstallSteps step={1}/>
+          <p>Al registrar la empresa se crea también su primer agente.</p>
           <form onSubmit={create}>
-            <label>
-              Nombre de la empresa
-              <input name="nombre" required minLength={2} maxLength={80} placeholder="Ej. Empresa Andina" />
-            </label>
-            <label>
-              Usuario administrador
-              <input
-                name="usuario"
-                required
-                minLength={3}
-                maxLength={60}
-                pattern="[a-zA-Z0-9_]+"
-                autoComplete="off"
-                placeholder="Ej. admin_andina"
-              />
-              <small>Solo letras, números y guion bajo.</small>
-            </label>
-            <div className="form-columns">
-              <label>
-                Contraseña
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="new-password"
-                />
-              </label>
-              <label>
-                Repetir contraseña
-                <input
-                  name="confirm"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="new-password"
-                />
-              </label>
-            </div>
-            <small className="muted">Mínimo 12 caracteres. Guárdala antes de continuar.</small>
-            {error && (
-              <p className="error-message" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="form-actions">
-              <button type="button" className="button" disabled={busy} onClick={() => setOpen(false)}>
-                Cancelar
-              </button>
-              <button className="button primary" disabled={busy}>
-                {busy ? 'Creando espacio…' : 'Crear empresa'}
-                <Plus size={17} />
-              </button>
-            </div>
+            <label>Nombre de la empresa<input name="nombre" required minLength={2} maxLength={80} placeholder="Ej. Empresa Andina"/></label>
+            <label>Nombre del primer agente<input name="nombre_agente" required minLength={2} maxLength={80} defaultValue="Agente 1" /></label>
+            {error&&<p role="alert" className="error-message">{error}</p>}
+            <div className="form-actions"><button className="button" type="button" disabled={busy} onClick={closeWizard}>Cancelar</button>
+              <button className="button primary" disabled={busy}>{busy?'Creando…':'Crear empresa y continuar'}</button></div>
           </form>
-        </Modal>
-      )}
-    </>
-  );
+        </>
+      }
+    </Modal>}
+  </>;
 }
 function Decisions({ items = [] }) {
   return (
@@ -1196,7 +1189,9 @@ function Detail({ detail, close }) {
     </Modal>
   );
 }
-function Dashboard({ session, onExit }) {
+function Dashboard({ session, onExit, onProfile }) {
+  const installDrafts=useRef(new Map());
+  const [profileOpen,setProfileOpen]=useState(false);
   const [view, setView] = useState('overview'),
     [data, setData] = useState(null),
     [error, setError] = useState(''),
@@ -1310,6 +1305,8 @@ function Dashboard({ session, onExit }) {
     }
   }
   function navigate(next) {
+    if (session.tenant_id !== 'lab' && ['companies','defense'].includes(next)) return;
+    if (session.tenant_id === 'lab' && next === 'company-alerts') return;
     setView(next);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -1336,7 +1333,7 @@ function Dashboard({ session, onExit }) {
         <Brand />
         <span className="nav-label">MENÚ PRINCIPAL</span>
         <nav aria-label="Navegación principal">
-          {nav.map(([id, Icon, label]) => (
+          {nav.filter(([id])=>local ? id!=='company-alerts' : !['companies','defense'].includes(id)).map(([id, Icon, label]) => (
             <button
               key={id}
               aria-label={label}
@@ -1355,6 +1352,7 @@ function Dashboard({ session, onExit }) {
                     activity: 'Actividad',
                     defense: 'MTD',
                     companies: 'Empresas',
+                    'company-alerts': 'Reglas',
                   }[id]
                 }
               </small>
@@ -1365,7 +1363,7 @@ function Dashboard({ session, onExit }) {
         <div className="sidebar-footer">
           <span className="avatar">{session.usuario.slice(0, 2).toUpperCase()}</span>
           <div>
-            <b>{session.usuario}</b>
+            <b>{session.nombre_perfil || session.usuario}</b>
             <small>Administrador</small>
           </div>
         </div>
@@ -1384,6 +1382,7 @@ function Dashboard({ session, onExit }) {
             <Tag tone={stale ? 'amber' : socketStatus === 'conectado' ? 'lime' : 'amber'} dot>
               {stale ? 'Sin sincronizar' : socketStatus === 'conectado' ? 'En vivo' : 'Consulta cada 5 s'}
             </Tag>
+            <button className="button" type="button" onClick={()=>setProfileOpen(true)}>Mi perfil</button>
             <button className="icon-button" onClick={refresh} aria-label="Actualizar datos">
               <RefreshCw size={17} className={loading ? 'spin' : ''} />
             </button>
@@ -1462,12 +1461,12 @@ function Dashboard({ session, onExit }) {
                     session={session}
                     live={live}
                     liveAlert={liveAlert}
-                    onDefense={() => navigate('defense')}
+                    onDefense={local?()=>navigate('defense'):null}
                     onExplain={setExplain}
                     onDetail={setDetail}
                     onViewSensor={showRecords}
                     refresh={refresh}
-                    onCompanies={() => navigate('companies')}
+                    onCompanies={null}
                     Timeline={Timeline}
                   />
                 </div>
@@ -1485,10 +1484,11 @@ function Dashboard({ session, onExit }) {
                     onDetail={setDetail}
                   />
                 )}
-                {view === 'companies' && (
-                  <Companies data={data} session={session} refresh={refresh} onExpired={onExit} />
+                {local && view === 'companies' && (
+                  <Companies data={data} session={session} refresh={refresh} onExpired={onExit} installDrafts={installDrafts} />
                 )}
-                {view === 'defense' && (
+                {!local && view === 'company-alerts' && <CompanyAlertSettings session={session} request={request} onExpired={onExit}/>}
+                {local && view === 'defense' && (
                   <Defense data={data} session={session} refresh={refresh} onExpired={onExit} />
                 )}
               </div>
@@ -1504,6 +1504,8 @@ function Dashboard({ session, onExit }) {
           )}
         </div>
       </main>
+      {profileOpen && <ProfileCard session={session} request={request} Modal={Modal} close={()=>setProfileOpen(false)}
+        onSaved={v=>{setProfileOpen(false);if(v.requiere_reingreso)onExit();else onProfile(v);}} />}
       {detail && <Detail detail={detail} close={() => setDetail(null)} />}
       {explain && (
         <Modal title={explain.title} close={() => setExplain(null)}>
@@ -1522,7 +1524,7 @@ function Dashboard({ session, onExit }) {
 function App() {
   const [session, setSession] = useState(null);
   return session ? (
-    <Dashboard session={session} onExit={() => setSession(null)} />
+    <Dashboard session={session} onExit={() => setSession(null)} onProfile={v=>setSession(current=>({...current,...v}))} />
   ) : (
     <Login onLogin={setSession} />
   );

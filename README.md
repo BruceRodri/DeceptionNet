@@ -62,7 +62,7 @@ Desde la raíz del repositorio, abre PowerShell. No reemplaces un `.env` existen
    Get-Content migraciones/017_agentes.sql -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
    py -3 api/provisionar_remoto.py
    py -3 api/provisionar_panel.py
-   Get-ChildItem migraciones -File | Where-Object Name -Match '^02[3-9]_' | Sort-Object Name | ForEach-Object {
+   Get-ChildItem migraciones -File | Where-Object Name -Match '^(02[3-9]|03[0-8])_' | Sort-Object Name | ForEach-Object {
      Get-Content -LiteralPath $_.FullName -Raw | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
      if ($LASTEXITCODE -ne 0) { throw "Falló la migración $($_.Name)" }
    }
@@ -140,7 +140,14 @@ La base tiene datos inventados y el usuario de demostración solo puede leer.
 
 ## Registrar una empresa y su agente
 
-Entra con la cuenta administradora local y abre **Empresas y agentes**. Pulsa **Registrar empresa**, define nombre y credenciales, y crea el espacio. Luego selecciona esa empresa y abre **Gestionar agentes** para registrar el agente, generar su credencial y descargar el instalador.
+1. Entra como administrador del laboratorio, abre **Empresas y agentes** y pulsa **Registrar empresa**. Escribe el nombre de la empresa y elige el nombre de su primer agente. Se crean juntos la empresa y su primer agente; ninguno de los dos necesita que el administrador ya tenga cuenta.
+2. Guarda en privado el código de activación de un solo uso (vence en 24 horas). En la pantalla de inicio de sesión, el responsable elige **Activar cuenta de empresa** y crea su usuario y contraseña. Si se pierde el código, el administrador del laboratorio puede generar otro mientras la cuenta esté pendiente. Para entrar, escribe tu usuario y contraseña en el mismo inicio de sesión. El nombre de usuario es único en DeceptionNet, sin importar la empresa ni las mayúsculas y minúsculas. El administrador de empresa puede editar **Mi perfil** y consultar sus agentes; solo el laboratorio puede instalar, retirar o administrar credenciales.
+3. Sigue el asistente de instalación: descarga el archivo y copia la credencial con su botón; abre PowerShell desde Inicio y ejecuta el comando que te muestra el panel. Pega la credencial solo cuando el instalador la pida. El asistente comprueba si el agente ya está operativo. Puedes reabrirlo desde **Gestionar agentes**.
+4. **Eliminar agente** lo quita del inventario activo y revoca sus credenciales. Los eventos y alertas ya recibidos no se borran. No detiene ni desinstala los contenedores del agente en la PC.
+5. El instalador elige dos puertos consecutivos disponibles desde 8090. Si detienes un agente con `docker compose stop` en su carpeta, otra instalación puede reutilizar esa pareja. Una reinstalación conserva los puertos de ese mismo agente si sigue en ejecución.
+6. **Desactivar empresa**, desde su tarjeta en el laboratorio, corta sus sesiones, códigos pendientes y credenciales de agentes. Conserva el historial. Las empresas desactivadas no salen en el mapa. Para volver a habilitar una, abre **Empresas desactivadas → Reactivar empresa**. No se restauran sesiones ni credenciales antiguas de agentes. El administrador que ya tenía cuenta puede entrar de nuevo con su contraseña; una cuenta pendiente requiere un código nuevo. Para liberar los puertos debes detener sus contenedores en la PC.
+
+Para actualizar una instalación existente, aplica únicamente las migraciones nuevas pendientes en orden y reconstruye la API y el panel. No recrees los volúmenes de datos.
 
 El agente empresarial disponible instala un señuelo **HTTP**; no reemplaza los señuelos SSH ni MySQL del laboratorio. Para instalarlo, ejecutar el instalador y cambiar manualmente el puerto web, sigue la guía opcional en [`docs/GUIA_PRESENTACION_EXTERNA.md`](docs/GUIA_PRESENTACION_EXTERNA.md).
 
@@ -173,3 +180,7 @@ El README contiene el recorrido esencial. Los detalles opcionales de Kali, arqui
 ## Seguridad y alcance
 
 Ejecuta estas pruebas solo en el laboratorio local. Mantén Kali en la red Host-Only y no uses credenciales personales. No subas `.env`, `.secrets/`, contraseñas ni credenciales de agentes al repositorio. Los honeypots, empresas y registros del proyecto son un laboratorio académico; no son sistemas de producción.
+
+### Alertas de cada empresa
+
+Desde la cuenta de empresa, abre **Reglas de alerta** y elige el número de solicitudes y el tiempo para su señuelo web. Se cuenta por señuelo y origen. El valor predeterminado es 10 solicitudes en 300 segundos, salvo configuración del entorno. La empresa no tiene acceso a Empresas ni a los controles de Defensa MTD. Los eventos siguen visibles en Actividad en vivo.
