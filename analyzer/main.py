@@ -25,12 +25,17 @@ RECUPERAR_MS = int(os.getenv('RECUPERAR_PENDIENTES_MS', '30000'))
 if RECUPERAR_MS <= 0:
     raise ValueError('EL TIEMPO DE RECUPERACION DEBE SER POSITIVO')
 DETECTOR = Detector((
+    # Cowrie acepta una sesión señuelo: llegar al shell falso ya merece una alerta.
+    ReglaUmbral('acceso_senuelo_ssh', 'cowrie.login.success', 1, VENTANA, 'alta', sensor='cowrie-ssh'),
     ReglaUmbral('autenticaciones_fallidas', 'cowrie.login.failed', FALLOS, VENTANA),
     ReglaUmbral('multiples_conexiones', 'cowrie.session.connect', CONEXIONES, VENTANA),
     ReglaUmbral('multiples_conexiones_web', 'honeypot.http.request', CONEXIONES, VENTANA),
     # Los servicios señuelo no deberían recibir intentos de autenticación legítimos.
     ReglaUmbral('intento_acceso_web_local', 'opencanary.http.3001', 1, VENTANA, sensor='canary-web'),
-    ReglaUmbral('intento_acceso_mysql_local', 'opencanary.mysql.8001', 1, VENTANA, sensor='canary-bd'),
+    ReglaUmbral('credencial_honeypot_detectada', 'opencanary.http.3004', 1, VENTANA, sensor='canary-web'),
+    ReglaUmbral('intento_acceso_mysql_local', 'mysql.auth.failed', 4, VENTANA, sensor='canary-bd'),
+    # La primera consulta a la base ficticia cuenta como acceso observado y abre una alerta.
+    ReglaUmbral('lectura_base_ficticia', 'mysql.query', 1, VENTANA, 'alta', sensor='canary-bd'),
 ))
 
 

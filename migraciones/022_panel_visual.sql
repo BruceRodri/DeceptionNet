@@ -3,7 +3,7 @@ BEGIN;
 ALTER TABLE organizaciones ADD COLUMN IF NOT EXISTS creada_en timestamptz NOT NULL DEFAULT now();
 GRANT SELECT ON organizaciones, sensores_registro TO dn_api_auth;
 -- Mostrar en el panel los comandos del señuelo y su usuario, sin consultar contraseñas.
-GRANT SELECT (usuario,comando) ON eventos TO dn_rls_lab,dn_rls_empresa_a,dn_rls_empresa_b;
+GRANT SELECT (usuario,comando,sesion) ON eventos TO dn_rls_lab,dn_rls_empresa_a,dn_rls_empresa_b;
 DROP POLICY IF EXISTS auth_registro_sensores ON sensores_registro;
 CREATE POLICY auth_registro_sensores ON sensores_registro FOR SELECT TO dn_api_auth USING (true);
 CREATE OR REPLACE FUNCTION registrar_empresa_panel(p_id text, p_nombre text, p_usuario text, p_hash text)
@@ -18,7 +18,7 @@ BEGIN
   INSERT INTO public.usuarios_locales(usuario,password_hash,rol,tenant_id) VALUES (p_usuario,p_hash,'admin',p_id);
   EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS',r);
   EXECUTE format('GRANT USAGE ON SCHEMA public TO %I',r);
-  EXECUTE format('GRANT SELECT(id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,tenant_id,usuario,comando) ON public.eventos TO %I',r);
+  EXECUTE format('GRANT SELECT(id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,tenant_id,usuario,comando,sesion) ON public.eventos TO %I',r);
   EXECUTE format('GRANT SELECT(id,evento_id,regla,severidad,descripcion,ip_origen,fecha_alerta,simulado,estado,umbral,ventana_segundos,cantidad,tenant_id) ON public.alertas TO %I',r);
   EXECUTE format('GRANT SELECT ON public.politicas_mtd,public.sensores_registro TO %I',r);
   EXECUTE format('GRANT SELECT(id,usuario_id,accion,resultado,fecha,detalle,tenant_id) ON public.auditoria_local TO %I',r);
@@ -27,7 +27,7 @@ END $$;
 -- Aplicar las columnas adicionales a empresas ya registradas por el panel.
 DO $$ DECLARE r text; BEGIN
   FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '^dn_rls_org_[a-f0-9]{32}$' LOOP
-    EXECUTE format('GRANT SELECT(usuario,comando) ON public.eventos TO %I',r);
+    EXECUTE format('GRANT SELECT(usuario,comando,sesion) ON public.eventos TO %I',r);
   END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION registrar_empresa_panel(text,text,text,text) FROM PUBLIC;

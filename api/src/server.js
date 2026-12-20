@@ -34,7 +34,7 @@ function dynamicPool(tenant) {
 }
 const repository = createRepository(pools,dynamicPool,()=>readRules(authPool));
 const auth=createAuth(authPool,jwtSecret,bootstrap);
-auth.agentsRouter=createAgentsRouter(authPool,auth);
+auth.agentsRouter=createAgentsRouter(authPool,auth,repository);
 auth.alertRulesRouter=createAlertRulesRouter(authPool,auth);
 auth.mtdRouter=createMtdRouter(authPool,auth);
 auth.remoteRouter=createRemoteRouter(authPool,auth);

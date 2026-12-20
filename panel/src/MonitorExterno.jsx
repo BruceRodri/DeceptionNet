@@ -6,7 +6,7 @@ import { SignalBoard } from './Signals.jsx';
 const ruleLabels = {
   multiples_conexiones: 'Conexiones SSH',
   intento_acceso_web_local: 'Intentos de acceso Web',
-  intento_acceso_mysql_local: 'Intentos de acceso MySQL',
+  intento_acceso_mysql_local: 'Autenticaciones fallidas MySQL',
 };
 function AlertSettings({ session, rules, onSaved }) {
   const [message, setMessage] = useState(''),
@@ -101,7 +101,7 @@ function AlertSettings({ session, rules, onSaved }) {
       <p className="card-note">
         El detector cuenta eventos por señuelo y origen. Los eventos existentes dentro de la ventana pueden
         contar. Tras una alerta, se evita repetir la misma regla y origen durante esa ventana. Web y MySQL
-        cuentan intentos de autenticación, no visitas o conexiones sin inicio de sesión.
+        cuentan intentos fallidos de autenticación, no visitas o conexiones sin inicio de sesión. Una consulta a la tabla ficticia dispara además una alerta de acceso a datos; esa regla inmediata no se configura aquí.
       </p>
     </section>
   );

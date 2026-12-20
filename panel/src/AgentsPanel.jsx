@@ -17,6 +17,11 @@ export default function AgentsPanel({ company, session, onExpired }) {
   useEffect(() => {
     setReveal(false);
   }, [secret?.id]);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
   const base = `/api/companies/${encodeURIComponent(company.id)}/agents`;
   async function call(path = '', body) {
     const r = await fetch(API + base + path, {
@@ -116,11 +121,11 @@ export default function AgentsPanel({ company, session, onExpired }) {
         <div>
           <span className="eyebrow">AGENTES DE LA EMPRESA</span>
           <h2>{company.nombre}</h2>
-          <p>El agente es el programa que envía la actividad de los señuelos de esta empresa.</p>
+          <p>El agente registra y envía al panel las solicitudes recibidas por el señuelo web de esta empresa.</p>
         </div>
       </div>
       <div className="notice">
-        Instala el agente y su señuelo web en este mismo equipo con Docker Desktop. El panel consulta su
+        <strong>Qué instala:</strong> un agente y un señuelo HTTP local en este equipo con Docker Desktop. No instala SSH ni MySQL; esos señuelos pertenecen al laboratorio. El panel consulta su
         estado cada 5 segundos; sin contacto durante 30 segundos se indica que requiere revisión.
       </div>
       <details className="agent-install-help">

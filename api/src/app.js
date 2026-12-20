@@ -31,6 +31,11 @@ export function createApp(repository, auth) {
     });
   }
   app.get('/api/sensors', async (req, res, next) => { try { res.json({ data: await repository.sensors(req.user.tenant_id) }); } catch (e) { next(e); } });
+  app.get('/api/ssh-sessions/:id/events', async (req,res,next) => {
+    if (!/^[a-f0-9]{12}$/i.test(req.params.id)) return res.status(400).json({error:'SESION_INVALIDA'});
+    try { res.json({data:await repository.sshSessionEvents(req.params.id,req.user.tenant_id)}); }
+    catch(e) { next(e); }
+  });
   app.get('/api/policies',async(req,res,next)=>{try{res.json({data:await repository.policies(req.user.tenant_id)})}catch(e){next(e)}});
   for(const [path,method] of [['events','eventById'],['alerts','alertForTenant']]) app.get(`/api/${path}/:id`,async(req,res,next)=>{
     if(!/^[1-9]\d{0,18}$/.test(req.params.id))return res.status(400).json({error:'ID_INVALIDO'});

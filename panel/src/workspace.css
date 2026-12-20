@@ -1610,6 +1610,23 @@ button.trace-stage .trace-icon {
 .agent-panel {
   scroll-margin-top: 94px;
 }
+.presentation-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+  gap: 24px;
+  align-items: center;
+  margin: 0 0 22px;
+  padding: 24px 28px;
+  border: 1px solid #c8e8e2;
+  border-radius: 18px;
+  background: linear-gradient(120deg, #f2fbf8, #f5f8ff);
+}
+.presentation-intro h1 { margin: 8px 0; max-width: 720px; font-size: clamp(24px, 3vw, 36px); line-height: 1.15; }
+.presentation-intro p { margin: 0; max-width: 680px; color: #45616a; font-size: 15px; line-height: 1.55; }
+.presentation-flow { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.presentation-flow li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid #dbe9ea; border-radius: 10px; background: #fff; color: #203d45; font-size: 13px; }
+.presentation-flow b { color: #067b74; font-variant-numeric: tabular-nums; }
+@media (max-width: 800px) { .presentation-intro { grid-template-columns: 1fr; padding: 18px; } }
 .alert-notice > div > p {
   font-size: 13px;
 }

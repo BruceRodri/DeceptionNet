@@ -2,7 +2,7 @@
 
 La interfaz vigente se describe en `GUIA_PRESENTACION_EXTERNA.md`. El panel solo observa las pruebas iniciadas en PowerShell o en el navegador; la antigua ruta de generación de conexiones fue retirada. La API entrega métricas por identidad RLS. Eventos, alertas, decisiones y acciones MTD notifican a Socket.IO después del commit. Los intentos de acceso a los señuelos web y MySQL locales tienen reglas específicas; la rotación MTD automática sigue limitada al gateway SSH. El ingreso de agentes A/B mantiene su configuración anterior; registrar una organización no instala su agente. La fase 2 permite registrar agentes y gestionar credenciales desde Empresas, con separación por organización; el ingreso TLS /v2 ya acepta eventos HTTP de estas credenciales y asigna su empresa y sensor en el servidor. La fase 4 permite descargar un instalador local del agente y su señuelo web, con cola propia y estado autenticado.
 
-Los diagramas describen los archivos `compose.yaml`, `compose.override.yaml`, `agentes/empresa_a/compose.yaml` y `agentes/empresa_b/compose.yaml`. A y B son empresas ficticias.
+Los diagramas describen los archivos `compose.yaml`, `compose.override.yaml`, `gateway/host_relay.py` y `agentes/empresa_a/compose.yaml` / `agentes/empresa_b/compose.yaml`. A y B son empresas ficticias. En Docker Desktop, el relé de Windows escucha solo en `192.168.56.1`: envía PROXY v1 a SSH y MariaDB, y reemplaza `X-Forwarded-For` para el portal. Así los sensores guardan la IP que llegó desde Kali, y los backends confían en la cabecera únicamente desde la pasarela Docker configurada.
 
 ## Componentes
 

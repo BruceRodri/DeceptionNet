@@ -16,7 +16,8 @@ PUERTOS=(2201,2202,2203)
 
 def evaluar(regla,sensor,simulado,origen,gateway_ip):
     """PUNTUAR SIN CONSIDERAR MALICIOSOS LOS EVENTOS AISLADOS."""
-    riesgo={'multiples_conexiones':60,'autenticaciones_fallidas':40}.get(regla,0)
+    riesgo={'multiples_conexiones':60,'autenticaciones_fallidas':40,
+            'acceso_senuelo_ssh':80}.get(regla,0)
     if sensor!='cowrie-ssh': return riesgo,'SENSOR NO HABILITADO'
     if simulado: return riesgo,'EVENTO SIMULADO NO AUTORIZA MTD AUTOMATICO'
     if not gateway_ip: return riesgo,'GATEWAY SIN IP DE ORIGEN CONFIRMADA'

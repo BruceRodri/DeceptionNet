@@ -51,17 +51,22 @@ services:
       context: ./gateway
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
+      KALI_RELAY_BIND_IP: ${KALI_RELAY_BIND_IP:-192.168.56.1}
+      KALI_LAB_CIDR: ${KALI_LAB_CIDR:-192.168.56.0/24}
     volumes:
       - ./.secrets/gateway_db_password:/run/secrets/gateway_db_password:ro
     ports:
-      - "127.0.0.1:2201:2201"
-      - "127.0.0.1:2202:2202"
-      - "127.0.0.1:2203:2203"
+      - "127.0.0.1:32201:2201"
+      - "127.0.0.1:32202:2202"
+      - "127.0.0.1:32203:2203"
+      - "127.0.0.1:32299:22999"
     networks:
       - gestion
       - laboratorio
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       cowrie:
         condition: service_started
@@ -121,14 +126,14 @@ services:
     cap_drop:
       - ALL
     restart: unless-stopped
-  # SENUEL0S AISLADOS: NO SON SERVICIOS WEB NI BASES DE DATOS REALES.
+  # SENUEL0S AISLADOS: WEB FICTICIA Y MARIADB CON DATOS DE LABORATORIO.
   canary-web:
     build:
-      context: ./opencanary
-    tmpfs:
-      - /run
+      context: ./honeypots/web
+    environment:
+      TRUSTED_PROXY_IP: ${DOCKER_PROXY_IP:-172.27.0.1}
     ports:
-      - "127.0.0.1:8088:8080"
+      - "127.0.0.1:32808:8080"
     volumes:
       - ./opencanary/web.json:/root/.opencanary.conf:ro
       - canary_web_logs:/registros
@@ -145,22 +150,25 @@ services:
 
   canary-bd:
     build:
-      context: ./opencanary
+      context: ./honeypots/mysql
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    command: ["--general-log=ON", "--general-log-file=/registros/mysql.log", "--log-output=FILE", "--skip-name-resolve", "--proxy-protocol-networks=${DOCKER_PROXY_IP:-172.27.0.1}"]
     tmpfs:
-      - /run
+      - /run/mysqld
     ports:
-      - "127.0.0.1:3307:3307"
+      - "127.0.0.1:32307:3306"
     volumes:
-      - ./opencanary/bd.json:/root/.opencanary.conf:ro
+      - mysql_data:/var/lib/mysql
       - canary_bd_logs:/registros
-    networks:
-      - laboratorio
+      - ./.secrets/mysql_root_password:/run/secrets/mysql_root_password:ro
+    networks: [laboratorio]
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -uroot -p\"$$(cat /run/secrets/mysql_root_password)\" --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
     restart: unless-stopped
-    cap_drop:
-      - ALL
-    cap_add:
-      - SETUID
-      - SETGID
     security_opt:
       - no-new-privileges:true
 
@@ -169,6 +177,8 @@ services:
       context: ./multicolector
     environment:
       SENSOR_ID: canary-web
+      KALI_RELAY_BIND_IP: ${KALI_RELAY_BIND_IP:-192.168.56.1}
+      KALI_LAB_CIDR: ${KALI_LAB_CIDR:-192.168.56.0/24}
     volumes:
       - canary_web_logs:/registros:ro
       - collector_web_state:/estado
@@ -191,6 +201,9 @@ services:
       context: ./multicolector
     environment:
       SENSOR_ID: canary-bd
+      KALI_RELAY_BIND_IP: ${KALI_RELAY_BIND_IP:-192.168.56.1}
+      KALI_LAB_CIDR: ${KALI_LAB_CIDR:-192.168.56.0/24}
+    command: ["python", "/app/mysql_log.py"]
     volumes:
       - canary_bd_logs:/registros:ro
       - collector_bd_state:/estado
@@ -200,7 +213,8 @@ services:
       redis:
         condition: service_healthy
       canary-bd:
-        condition: service_started
+        condition: service_healthy
+    group_add: ["999"]
     read_only: true
     cap_drop:
       - ALL
@@ -235,9 +249,7 @@ services:
   # HONEYPOT QUE SIMULA UN SERVIDOR SSH.
   cowrie:
     image: cowrie/cowrie:latest
-    # PERMITIR CONEXIONES SOLO DESDE NUESTRA COMPUTADORA.
-    ports:
-      - "127.0.0.1:2222:2222"
+    # SSH SOLO ES ALCANZABLE A TRAVES DEL GATEWAY MTD.
     # CONSERVAR LOS REGISTROS Y CONFIGURACIONES.
     volumes:
       - cowrie_etc:/cowrie/cowrie-git/etc
@@ -256,6 +268,9 @@ services:
     # CONSTRUIR LA IMAGEN UTILIZANDO NUESTRO DOCKERFILE.
     build:
       context: ./collector
+    environment:
+      KALI_RELAY_BIND_IP: ${KALI_RELAY_BIND_IP:-192.168.56.1}
+      KALI_LAB_CIDR: ${KALI_LAB_CIDR:-192.168.56.0/24}
     # COMPARTIR LOS REGISTROS DE COWRIE EN MODO SOLO LECTURA.
     volumes:
       - cowrie_var:/datos_cowrie:ro
@@ -287,6 +302,7 @@ networks:
     driver: bridge
 # VOLUMENES PARA ALMACENAR REGISTROS Y ESTADO.
 volumes:
+  mysql_data:
   canary_web_logs:
   canary_bd_logs:
   collector_web_state:

@@ -9,6 +9,10 @@ from adaptadores import adaptar_cowrie
 RUTA_JSON = Path("/datos_cowrie/log/cowrie/cowrie.json")
 # GUARDAR HASTA QUE PARTE DEL ARCHIVO HEMOS LEIDO.
 RUTA_ESTADO = Path("/estado/offset.txt")
+EVENTOS_RELEVANTES = {
+    'cowrie.session.connect', 'cowrie.session.closed',
+    'cowrie.login.failed', 'cowrie.login.success', 'cowrie.command.input',
+}
 # CONECTAR CON EL SERVICIO REDIS DE DOCKER.
 cliente_redis = redis.Redis(
     host="redis",
@@ -55,6 +59,29 @@ while True:
                         posicion = nueva_posicion
                         RUTA_ESTADO.write_text(str(posicion))
                         continue
+                    if evento.get('eventid') not in EVENTOS_RELEVANTES:
+                        posicion = nueva_posicion
+                        RUTA_ESTADO.write_text(str(posicion))
+                        continue
+                    # RESOLVER LA IP DEL CLIENTE ORIGINAL: COWRIE VE EL SOCKET
+                    # INTERNO DEL GATEWAY Y CONSERVA SU PUERTO DE ORIGEN TCP.
+                    puerto_origen = evento.get('src_port')
+                    if puerto_origen is not None:
+                        clave = f'dn:ssh:proxy-port:{int(puerto_origen)}'
+                        mapeo = cliente_redis.get(clave)
+                        if not mapeo and evento.get('eventid') == 'cowrie.session.connect':
+                            # EL PROCESO COWRIE PUEDE ESCRIBIR EL CONNECT ANTES
+                            # DE QUE EL GATEWAY TERMINE DE PUBLICAR EL MAPEO.
+                            for _ in range(20):
+                                time.sleep(0.05)
+                                mapeo = cliente_redis.get(clave)
+                                if mapeo:
+                                    break
+                        if mapeo:
+                            cliente_ip, separador, simulada = mapeo.partition('|')
+                            evento['src_ip'] = cliente_ip
+                            if separador and simulada == '1':
+                                evento['simulado'] = True
                     identidad = os.fstat(archivo.fileno())
                     origen = f'cowrie-ssh:{identidad.st_dev}:{identidad.st_ino}:{inicio}:'.encode() + linea
                     raw_id = hashlib.sha256(origen).hexdigest()

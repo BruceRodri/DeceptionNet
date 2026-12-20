@@ -35,6 +35,7 @@ import {
 import './visual.css';
 import './light.css';
 import './workspace.css';
+import './redesign.css';
 import { CompanyMap, SignalBoard, Summary, Trend } from './Signals.jsx';
 import NetworkArt from './NetworkArt.jsx';
 import MonitorExterno from './MonitorExterno.jsx';
@@ -43,8 +44,8 @@ import AgentsPanel from './AgentsPanel.jsx';
 const API = import.meta.env.VITE_API_BASE || '';
 const names = {
   'cowrie-ssh': 'SSH · Cowrie',
-  'canary-web': 'Web · OpenCanary',
-  'canary-bd': 'MySQL · OpenCanary',
+  'canary-web': 'Portal de proveedores',
+  'canary-bd': 'MySQL ficticio · MariaDB',
   'sensor-remoto-a': 'Señuelo web A',
   'sensor-remoto-b': 'Señuelo web B',
   'sensor-prueba': 'Sensor de prueba',
@@ -56,12 +57,16 @@ const eventName = (t) =>
     'cowrie.login.success': 'Autenticación aceptada',
     'cowrie.login.failed': 'Autenticación fallida',
     'cowrie.command.input': 'Comando registrado',
-    'opencanary.http.3000': 'Solicitud web',
-    'opencanary.http.3001': 'Intento de acceso web',
+    'opencanary.http.3000': 'Visita al portal',
+    'opencanary.http.3001': 'Intento de inicio de sesión web',
+    'opencanary.http.3004': 'Credencial ficticia aceptada',
     'opencanary.http.3002': 'Método web no implementado',
     'opencanary.http.3003': 'Redirección web',
     'opencanary.mysql.9003': 'Conexión MySQL',
     'opencanary.mysql.8001': 'Intento de acceso MySQL',
+    'mysql.connection': 'Conexión a la base ficticia',
+    'mysql.auth.failed': 'Autenticación MySQL rechazada',
+    'mysql.query': 'Consulta SQL en la base ficticia',
     'honeypot.http.request': 'Solicitud al señuelo remoto',
   })[t] ||
   t ||
@@ -72,7 +77,9 @@ const ruleName = (t) =>
     multiples_conexiones: 'Múltiples conexiones SSH',
     multiples_conexiones_web: 'Múltiples conexiones web',
     intento_acceso_web_local: 'Intento de acceso web',
+    credencial_honeypot_detectada: 'Credencial señuelo utilizada',
     intento_acceso_mysql_local: 'Intento de acceso MySQL',
+    lectura_base_ficticia: 'Consulta a datos ficticios',
   })[t] || t;
 const time = (d) =>
   d
@@ -459,18 +466,18 @@ function Overview({ data, live, navigate, onDetail, onViewSensor }) {
     <>
       <div className="page-heading workspace-heading">
         <div>
-          <h1>Vista general</h1>
+          <h1>Centro de seguridad</h1>
           <p>
             {empty
               ? 'Conecta un agente para empezar a recibir solicitudes web.'
-              : 'Consulta el historial y sigue los intentos recientes en cada señuelo.'}
+              : 'Sigue lo que llega a tus señuelos, las reglas que se activan y la respuesta del sistema.'}
           </p>
         </div>
-        <button className="button primary" onClick={() => navigate(empty ? 'companies' : 'demo')}>
-          <Radio size={18} />
-          {empty ? 'Conectar un agente' : 'Abrir monitoreo'}
-          <ArrowRight size={16} />
-        </button>
+        {empty && (
+          <button className="button primary" onClick={() => navigate('companies')}>
+            <Radio size={18} /> Conectar un agente <ArrowRight size={16} />
+          </button>
+        )}
       </div>
       <Summary
         data={data}
@@ -988,7 +995,7 @@ function Defense({ data, session, refresh, onExpired }) {
       <div className="page-heading">
         <div>
           <h1>Defensa MTD</h1>
-          <p>El gateway cambia el punto de entrada del señuelo. Observa cada respuesta y su resultado.</p>
+          <p>El MTD mueve la puerta SSH del gateway. Kali conserva la misma IP, pero debe reconectar al nuevo puerto.</p>
         </div>
         <Tag tone="lime">
           <ShieldCheck size={14} /> Defensa MTD
@@ -1000,14 +1007,14 @@ function Defense({ data, session, refresh, onExpired }) {
           <div className="port-diagram">
             <span className="port-device">
               <TerminalSquare size={30} />
-              <small>Conexión</small>
+              <small>Kali Linux</small>
             </span>
             <span className="port-path" />
             <div className="port-current" key={config?.puerto} role="status">
               <ShieldCheck size={34} />
               <strong>{config ? `:${config.puerto}` : remote ? 'Remoto' : '—'}</strong>
               <span>
-                {config ? 'Puerto configurado' : remote ? 'Consultar confirmación' : 'Sin gateway asignado'}
+                {config ? 'Entrada SSH activa' : remote ? 'Consultar confirmación' : 'Sin gateway asignado'}
               </span>
             </div>
             <span className="port-path" />
@@ -1020,7 +1027,7 @@ function Defense({ data, session, refresh, onExpired }) {
             <CircleHelp size={18} />
             <span>
               {local
-                ? 'MTD cambia el puerto del gateway. No bloquea una IP de forma general y el puerto directo 2222 sigue disponible.'
+                ? 'MTD cambia la puerta de entrada del gateway entre 2201–2203. La IP y Cowrie no cambian; el puerto directo 2222 no se publica. Esto mueve el acceso SSH, no bloquea toda la IP de Kali.'
                 : 'Las órdenes remotas requieren un agente conectado que confirme su ejecución.'}
             </span>
           </div>
@@ -1214,7 +1221,6 @@ function Detail({ detail, close }) {
 }
 function Dashboard({ session, onExit }) {
   const [view, setView] = useState('overview'),
-    [presentation, setPresentation] = useState(false),
     [data, setData] = useState(null),
     [error, setError] = useState(''),
     [tick, setTick] = useState(0),
@@ -1336,6 +1342,7 @@ function Dashboard({ session, onExit }) {
     setOrigin('');
     setPage(1);
     setTab(kind);
+    setDetail(null);
     if (kind === 'alerts') setLiveAlert(null);
     navigate('activity');
   }
@@ -1348,7 +1355,7 @@ function Dashboard({ session, onExit }) {
   }, [view]);
   const local = session.tenant_id === 'lab';
   return (
-    <div className={`app ${presentation ? 'presentation' : ''}`}>
+    <div className="app">
       <aside className="sidebar">
         <Brand />
         <span className="nav-label">MENÚ PRINCIPAL</span>
@@ -1412,20 +1419,6 @@ function Dashboard({ session, onExit }) {
             <button className="icon-button" onClick={refresh} aria-label="Actualizar datos">
               <RefreshCw size={17} className={loading ? 'spin' : ''} />
             </button>
-            <button
-              aria-label={presentation ? 'Salir de presentación' : 'Presentar'}
-              className="button presentation-button"
-              onClick={() => {
-                setPresentation((x) => !x);
-                if (!presentation) {
-                  navigate('demo');
-                  setDetail(null);
-                }
-              }}
-            >
-              {presentation ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              <span>{presentation ? 'Salir de presentación' : 'Presentar'}</span>
-            </button>
             <button className="icon-button" aria-label="Ayuda del recorrido" onClick={() => setHelp(true)}>
               <CircleHelp size={18} />
             </button>
@@ -1434,21 +1427,6 @@ function Dashboard({ session, onExit }) {
             </button>
           </div>
         </header>
-        {presentation && (
-          <nav className="presentation-nav" aria-label="Vistas de presentación">
-            {nav.map(([id, Icon, label]) => (
-              <button
-                key={id}
-                className={view === id ? 'active' : ''}
-                aria-current={view === id ? 'page' : undefined}
-                onClick={() => navigate(id)}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
         <div className="content">
           {liveAlert && (
             <div className={'alert-notice level-' + liveAlert.severidad} role="status" aria-live="polite">
@@ -1467,7 +1445,7 @@ function Dashboard({ session, onExit }) {
               <button
                 className="button alert-action"
                 onClick={() => {
-                  showRecords(liveAlert.sensor || '', 'alerts');
+                showRecords(liveAlert.sensor || '', 'alerts');
                 }}
               >
                 Ver alertas <ArrowRight size={15} />

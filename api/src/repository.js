@@ -10,21 +10,29 @@ export function createRepository(pools, dynamicPool, labRules) {
       const sources=rules?[
         {sensor:'cowrie-ssh',tipo:'cowrie.session.connect',...rules.multiples_conexiones},
         {sensor:'canary-web',tipo:'opencanary.http.3001',...rules.intento_acceso_web_local},
-        {sensor:'canary-bd',tipo:'opencanary.mysql.8001',...rules.intento_acceso_mysql_local}
+        {sensor:'canary-bd',tipo:'mysql.auth.failed',...rules.intento_acceso_mysql_local}
       ]:[];
       const [totals, trend, severity, windowCounts, latest, monitoring] = await Promise.all([
-        pool.query(`SELECT (SELECT count(*)::int FROM eventos WHERE tenant_id=$1) eventos,
-          (SELECT count(*)::int FROM alertas WHERE tenant_id=$1) alertas,
-          (SELECT count(DISTINCT sensor)::int FROM eventos WHERE tenant_id=$1) sensores,
-          (SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND fecha_recepcion>now()-interval '30 minutes') recientes`,[tenant]),
+        pool.query(`SELECT (SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND simulado=false
+          AND (sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))) eventos,
+          (SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND simulado=true
+          AND (sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))) eventos_simulados,
+          (SELECT count(*)::int FROM alertas WHERE tenant_id=$1 AND simulado=false) alertas,
+          (SELECT count(*)::int FROM alertas WHERE tenant_id=$1 AND simulado=true) alertas_simuladas,
+          (SELECT count(DISTINCT sensor)::int FROM eventos WHERE tenant_id=$1 AND simulado=false) sensores,
+          (SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND simulado=false AND fecha_recepcion>now()-interval '30 minutes'
+          AND (sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))) recientes`,[tenant]),
         pool.query(`WITH buckets AS (SELECT generate_series(now()-interval '30 minutes',now()-interval '3 minutes',interval '3 minutes') AS inicio)
-          SELECT inicio,(SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND fecha_recepcion>=inicio AND fecha_recepcion<inicio+interval '3 minutes') eventos,
-          (SELECT count(*)::int FROM alertas WHERE tenant_id=$1 AND fecha_alerta>=inicio AND fecha_alerta<inicio+interval '3 minutes') alertas FROM buckets ORDER BY inicio`,[tenant]),
-        pool.query('SELECT severidad,count(*)::int cantidad FROM alertas WHERE tenant_id=$1 GROUP BY severidad',[tenant]),
+          SELECT inicio,(SELECT count(*)::int FROM eventos WHERE tenant_id=$1 AND simulado=false AND fecha_recepcion>=inicio AND fecha_recepcion<inicio+interval '3 minutes'
+          AND (sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))) eventos,
+          (SELECT count(*)::int FROM alertas WHERE tenant_id=$1 AND simulado=false AND fecha_alerta>=inicio AND fecha_alerta<inicio+interval '3 minutes') alertas FROM buckets ORDER BY inicio`,[tenant]),
+        pool.query('SELECT severidad,count(*)::int cantidad FROM alertas WHERE tenant_id=$1 AND simulado=false GROUP BY severidad',[tenant]),
         pool.query(`SELECT ip_origen,count(*)::int cantidad,max(fecha_evento) ultima FROM eventos WHERE tenant_id=$1
           AND sensor='cowrie-ssh' AND tipo='cowrie.session.connect' AND simulado=false
           AND fecha_evento>now()-($2*interval '1 second') AND fecha_evento<=now() GROUP BY ip_origen ORDER BY cantidad DESC LIMIT 6`,[tenant,window]),
-        pool.query(`SELECT id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,usuario,comando FROM eventos WHERE tenant_id=$1 ORDER BY id DESC LIMIT 12`,[tenant]),
+        pool.query(`SELECT id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,usuario,comando,sesion FROM eventos
+          WHERE tenant_id=$1 AND simulado=false AND (sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))
+          ORDER BY id DESC LIMIT 12`,[tenant]),
         pool.query(`WITH sources AS (
           SELECT * FROM jsonb_to_recordset($2::jsonb) AS r(sensor text,tipo text,umbral int,ventana_segundos int)
           UNION ALL
@@ -43,9 +51,9 @@ export function createRepository(pools, dynamicPool, labRules) {
             AND tipo=s.tipo AND simulado=false AND ip_origen=origin.ip_origen
             AND fecha_evento BETWEEN now()-s.ventana_segundos*interval '1 second' AND now()) progress ON true
           LEFT JOIN LATERAL (SELECT id,tipo,fecha_recepcion,ip_origen,simulado FROM eventos
-            WHERE tenant_id=$1 AND sensor=s.sensor ORDER BY id DESC LIMIT 1) e ON true
+            WHERE tenant_id=$1 AND sensor=s.sensor AND simulado=false ORDER BY id DESC LIMIT 1) e ON true
           LEFT JOIN LATERAL (SELECT a.id,a.regla,a.fecha_alerta,a.severidad,a.simulado FROM alertas a JOIN eventos ev ON ev.id=a.evento_id
-            WHERE ev.tenant_id=$1 AND ev.sensor=s.sensor ORDER BY a.id DESC LIMIT 1) a ON true`,
+            WHERE ev.tenant_id=$1 AND ev.sensor=s.sensor AND a.simulado=false ORDER BY a.id DESC LIMIT 1) a ON true`,
           [tenant,JSON.stringify(sources),Number(process.env.UMBRAL_CONEXIONES||10),window])
       ]);
       return {configuracion:rules,totales:totals.rows[0],tendencia:trend.rows,severidad:severity.rows,ventana:windowCounts.rows,recientes:latest.rows,monitoreo:monitoring.rows,
@@ -54,7 +62,8 @@ export function createRepository(pools, dynamicPool, labRules) {
     },
     async events({ page, limit, sensor, simulated, tenant }) {
       const pool=poolFor(tenant);
-      const args = [tenant]; const conditions = ['tenant_id = $1'];
+      const args = [tenant]; const conditions = ["tenant_id = $1",
+        "(sensor<>'cowrie-ssh' OR tipo IN ('cowrie.session.connect','cowrie.session.closed','cowrie.login.failed','cowrie.login.success','cowrie.command.input'))"];
       if (sensor) { args.push(sensor); conditions.push(`sensor = $${args.length}`); }
       if (simulated !== undefined) { args.push(simulated); conditions.push(`simulado = $${args.length}`); }
       const where = conditions.join(' AND ');
@@ -91,7 +100,14 @@ export function createRepository(pools, dynamicPool, labRules) {
       }
       return null;
     },
-    async eventById(id,tenant) {return (await poolFor(tenant).query('SELECT id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,usuario,comando FROM eventos WHERE id=$1',[id])).rows[0]||null;},
+    async eventById(id,tenant) {return (await poolFor(tenant).query('SELECT id,sensor,tipo,fecha_evento,fecha_recepcion,ip_origen,simulado,usuario,comando,sesion FROM eventos WHERE id=$1',[id])).rows[0]||null;},
+    async sshSessionEvents(session,tenant) {
+      return (await poolFor(tenant).query(`SELECT id,tipo,fecha_evento,ip_origen,simulado,usuario,comando FROM (
+          SELECT id,tipo,fecha_evento,ip_origen,simulado,usuario,comando
+          FROM eventos WHERE tenant_id=$1 AND sensor='cowrie-ssh' AND sesion=$2
+          ORDER BY fecha_evento DESC,id DESC LIMIT 100
+        ) recientes ORDER BY fecha_evento,id`,[tenant,session])).rows;
+    },
     async alertForTenant(id,tenant) {return (await poolFor(tenant).query('SELECT id,evento_id,regla,severidad,descripcion,fecha_alerta,simulado FROM alertas WHERE id=$1',[id])).rows[0]||null;},
     async policies(tenant) {return (await poolFor(tenant).query('SELECT id,nombre,activa,sensor_id FROM politicas_mtd ORDER BY id')).rows;},
     async audit(tenant) {return (await poolFor(tenant).query('SELECT id,usuario_id,accion,resultado,fecha,detalle FROM auditoria_local ORDER BY id DESC LIMIT 100')).rows;},

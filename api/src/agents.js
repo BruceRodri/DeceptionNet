@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import {buildInstaller} from './agentInstaller.js';
 
-export function createAgentsRouter(pool,auth){
+export function createAgentsRouter(pool,auth,repository){
  const router=express.Router({mergeParams:true});
  router.use(auth.requireAdmin);
  router.use(async(req,res,next)=>{
@@ -18,6 +18,24 @@ export function createAgentsRouter(pool,auth){
   const sensors=await pool.query('SELECT id,nombre,agente_id FROM sensores_registro WHERE tenant_id=$1',[req.params.tenant]);
   res.json({data:agents.rows.map(a=>({...a,sensores:sensors.rows.filter(s=>String(s.agente_id)===String(a.id)),conexion:a.ultima_comunicacion?'comunicacion_registrada':'sin_comunicacion',credenciales:creds.rows.filter(c=>String(c.agente_id)===String(a.id))}))});
  }catch(e){next(e)}});
+ router.get('/trace/:alertId',async(req,res,next)=>{
+  if(req.user.tenant_id!==req.params.tenant)return res.status(403).json({error:'PROHIBIDO'});
+  if(!/^[1-9][0-9]{0,18}$/.test(req.params.alertId))return res.status(400).json({error:'ID_INVALIDO'});
+  try{
+   const alert=await repository.alertForTenant(req.params.alertId,req.user.tenant_id);
+   if(!alert)return res.status(404).json({error:'NO_ENCONTRADO'});
+   const event=await repository.eventById(alert.evento_id,req.user.tenant_id);
+   if(!event || alert.simulado || event.tipo!=='honeypot.http.request')return res.json({data:[]});
+   const {rows}=await pool.query(`SELECT o.id,o.agente_id,o.creada_en,o.confirmada_en,o.solicitado_por,
+     CASE WHEN o.estado='pendiente' AND o.vence_en<=now() THEN 'caducada'
+          WHEN o.estado='entregada' AND o.vence_en<=now() THEN 'sin_confirmacion' ELSE o.estado END AS estado
+     FROM sensores_registro s JOIN agente_ordenes o ON o.tenant_id=s.tenant_id AND o.agente_id=s.agente_id
+     WHERE s.tenant_id=$1 AND s.nombre=$2
+       AND o.creada_en >= $3::timestamptz AND o.creada_en < $3::timestamptz + interval '5 minutes'
+     ORDER BY o.creada_en,o.id LIMIT 6`,[req.user.tenant_id,event.sensor,alert.fecha_alerta]);
+   res.json({data:rows.slice(0,5),mas:rows.length>5});
+  }catch(e){next(e)}
+ });
  router.get('/:agent/installer',async(req,res,next)=>{
   if(!/^[1-9][0-9]{0,18}$/.test(req.params.agent))return res.status(400).json({error:'ID_INVALIDO'});
   try{const a=(await pool.query('SELECT id,nombre FROM agentes WHERE tenant_id=$1 AND id=$2',[req.params.tenant,req.params.agent])).rows[0];if(!a)return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'});
@@ -37,7 +55,7 @@ export function createAgentsRouter(pool,auth){
    if(!a){await c.query('ROLLBACK');return res.status(404).json({error:'AGENTE_NO_ENCONTRADO'})}
    if(!a.mtd_puerto){await c.query('ROLLBACK');return res.status(409).json({mensaje:'Instala o actualiza el agente con el instalador MTD antes de solicitar cambios.'})}
    await c.query("UPDATE agente_ordenes SET estado=CASE WHEN estado='pendiente' THEN 'caducada' ELSE 'sin_confirmacion' END WHERE tenant_id=$1 AND agente_id=$2 AND estado IN ('pendiente','entregada') AND vence_en<=now()",[req.params.tenant,req.params.agent]);
-   const r=await c.query(`INSERT INTO agente_ordenes(id,tenant_id,agente_id,puerto,clave,vence_en) VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds') ON CONFLICT(tenant_id,clave) DO NOTHING RETURNING id,estado,puerto,agente_id`,[crypto.randomUUID(),req.params.tenant,req.params.agent,puerto,clave]);
+   const r=await c.query(`INSERT INTO agente_ordenes(id,tenant_id,agente_id,puerto,clave,vence_en,solicitado_por) VALUES($1,$2,$3,$4,$5,now()+interval '60 seconds',$6) ON CONFLICT(tenant_id,clave) DO NOTHING RETURNING id,estado,puerto,agente_id`,[crypto.randomUUID(),req.params.tenant,req.params.agent,puerto,clave,req.user.usuario]);
    const row=r.rows[0]||(await c.query('SELECT id,estado,puerto,agente_id FROM agente_ordenes WHERE tenant_id=$1 AND clave=$2',[req.params.tenant,clave])).rows[0];
    if(!row||row.puerto!==puerto||String(row.agente_id)!==req.params.agent){await c.query('ROLLBACK');return res.status(409).json({mensaje:'La clave ya se usó para otra solicitud.'})}
    if(r.rowCount)await c.query("INSERT INTO auditoria_local(usuario_id,accion,resultado,detalle) VALUES($1,'agente.mtd','solicitada',$2)",[req.user.id,JSON.stringify({empresa:req.params.tenant,agente:req.params.agent,orden:row.id,puerto})]);

@@ -14,6 +14,11 @@ export default function AgentMtd({ agent, call, reload }) {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
   const path = `/${agent.id}/mtd`;
   async function load() {
     setOrders((await call(path)).data);
@@ -60,11 +65,11 @@ export default function AgentMtd({ agent, call, reload }) {
   return (
     <section className="agent-mtd">
       <span className="eyebrow">MTD WEB DE ESTA EMPRESA</span>
-      <h4>Cambia el punto de entrada</h4>
+      <h4>Cambia el punto de entrada web</h4>
       {base && current ? (
         <>
           <p role="status">
-            Último puerto informado: <strong>:{base + current - 2301}</strong>
+            Acceso web activo ahora: <strong>http://127.0.0.1:{base + current - 2301}</strong>
             {!agent.contacto_reciente && ' · Sin contacto reciente; comprueba el agente.'}
           </p>
           <div className="agent-port-options">
@@ -85,7 +90,8 @@ export default function AgentMtd({ agent, call, reload }) {
             ))}
           </div>
           <p className="card-note">
-            El agente prueba el nuevo acceso antes de cerrar el anterior. Espera «Aplicada» y prueba ambas
+            Pulsa «Cambiar a este puerto», espera «Aplicada» y prueba ambos enlaces. El anterior debe dejar de aceptar
+            conexiones nuevas y el nuevo debe responder. El agente comprueba el acceso nuevo antes de cerrar el anterior. Prueba ambas
             direcciones. No es un bloqueo general de IP. Las direcciones corresponden al equipo donde se
             instaló el agente.
           </p>

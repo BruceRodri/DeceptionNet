@@ -16,9 +16,22 @@ import {
 } from 'lucide-react';
 
 const profiles = {
-  'cowrie-ssh': ['SSH', TerminalSquare, 'Conexiones', '2222', 'ocean'],
-  'canary-web': ['Web', Globe2, 'Intentos de acceso', '8088', 'iris'],
-  'canary-bd': ['MySQL', Database, 'Intentos de acceso', '3307', 'gold'],
+  'cowrie-ssh': ['SSH', TerminalSquare, 'Conexiones al gateway MTD', '2201–2203', 'ocean'],
+  'canary-web': ['Portal web', Globe2, 'Intentos fallidos', '8088', 'iris'],
+  'canary-bd': ['MySQL ficticio', Database, 'Autenticaciones fallidas', '3307', 'gold'],
+};
+const eventLabels = {
+  'cowrie.session.connect': 'Conexión SSH',
+  'cowrie.session.closed': 'Sesión SSH cerrada',
+  'cowrie.login.failed': 'Intento SSH fallido',
+  'cowrie.login.success': 'Acceso aceptado al señuelo SSH',
+  'cowrie.command.input': 'Comando introducido',
+  'opencanary.http.3000': 'Visita al portal',
+  'opencanary.http.3001': 'Intento de inicio web',
+  'opencanary.http.3004': 'Credencial señuelo aceptada',
+  'mysql.connection': 'Conexión a la base ficticia',
+  'mysql.auth.failed': 'Acceso MySQL rechazado',
+  'mysql.query': 'Consulta SQL ejecutada',
 };
 const clock = (d) =>
   new Date(d).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -39,7 +52,7 @@ export function SignalBoard({ data, onViewSensor, compact = false, manage, live 
       <div className="section-head">
         <div>
           <h2>Progreso por señuelo</h2>
-          <p>Se cuenta cada origen por separado. Aquí ves el más reciente de cada regla.</p>
+          <p>El progreso cuenta intentos fallidos por origen. Los accesos aceptados y las consultas se muestran como eventos y alertas propios.</p>
         </div>
         {manage && (
           <button className="text-button" onClick={manage}>
@@ -82,7 +95,13 @@ export function SignalBoard({ data, onViewSensor, compact = false, manage, live 
                     <Icon size={20} />
                   </span>
                   <h3>{name}</h3>
-                  {port && <span className="port-label">:{port}</span>}
+                  {port && (
+                    <span className="port-label">
+                      {s.sensor === 'cowrie-ssh'
+                        ? `Activo :${data.mtd?.config?.puerto ?? '—'} · rango ${port}`
+                        : `:${port}`}
+                    </span>
+                  )}
                 </div>
                 <div className="readout">
                   <div>
@@ -111,7 +130,7 @@ export function SignalBoard({ data, onViewSensor, compact = false, manage, live 
                       Origen contado <b>{s.origen_contado || 'Sin actividad reciente'}</b>
                     </p>
                     <p>
-                      Último evento <b>{s.evento_fecha ? date(s.evento_fecha) : 'Sin registros'}</b>
+                      Última actividad <b>{eventLabels[s.evento_tipo] || s.evento_tipo || 'Sin registros'}</b>
                     </p>
                     <p>
                       Última alerta{' '}
@@ -141,7 +160,10 @@ export function SignalBoard({ data, onViewSensor, compact = false, manage, live 
       {!compact && sensors.length > 0 && (
         <p className="card-note">
           El contador cubre los últimos segundos o minutos indicados y excluye simulaciones. Si ya hubo una
-          alerta de la misma regla y origen, el sistema evita repetirla durante esa ventana.
+          alerta de la misma regla y origen, el sistema evita repetirla durante esa ventana. En Kali, un solo
+          puerto del gateway ofrece SSH; al rotar, el relé deja de publicar el puerto anterior.
+          Abrir el shell falso de Cowrie genera una alerta SSH inmediata, independiente del contador de conexiones.
+          La primera consulta SQL en la ventana abre una alerta por acceso a datos ficticios; las consultas siguientes se registran sin repetir el aviso.
         </p>
       )}
     </section>
@@ -157,12 +179,12 @@ export function Summary({ data, navigate, showAlerts }) {
       Activity,
       'Eventos',
       number(o.eventos),
-      number(o.recientes) + ' en los últimos 30 min',
+      number(o.recientes) + ' de Kali en 30 min · ' + number(o.eventos_simulados) + ' simulados aparte',
       'ocean',
       () => navigate('activity'),
     ],
-    [Bell, 'Alertas', number(o.alertas), 'Ver historial de alertas', 'gold', showAlerts],
-    [Radio, 'Sensores', number(o.sensores), 'Con eventos registrados', 'iris', () => navigate('demo')],
+    [Bell, 'Alertas', number(o.alertas), number(o.alertas_simuladas) + ' simuladas aparte', 'gold', showAlerts],
+    [Radio, 'Sensores', number(o.sensores) + ' / ' + number(data.overview.monitoreo.length), 'Con actividad real', 'iris', () => navigate('demo')],
     lab
       ? [
           ShieldCheck,

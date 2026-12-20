@@ -1,9 +1,9 @@
 import express from 'express';
 
 const defaults=()=>({
- multiples_conexiones:{umbral:Number(process.env.UMBRAL_CONEXIONES||10),ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)},
- intento_acceso_web_local:{umbral:1,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)},
- intento_acceso_mysql_local:{umbral:1,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)}
+ multiples_conexiones:{umbral:Number(process.env.UMBRAL_CONEXIONES||5),ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)},
+ intento_acceso_web_local:{umbral:4,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)},
+ intento_acceso_mysql_local:{umbral:4,ventana_segundos:Number(process.env.VENTANA_SEGUNDOS||300)}
 });
 export async function readRules(pool) {
  const result=defaults();
