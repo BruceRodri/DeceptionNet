@@ -777,12 +777,14 @@ function Companies({ data, session, refresh, onExpired }) {
           <div>
             <h2>{companyName(selectedCompany)}</h2>
             <p>
-              {selectedCompany.id === session.tenant_id
-                ? 'Estás viendo la actividad de esta organización.'
-                : 'Entra con la cuenta de esta empresa para ver sus eventos y alertas.'}
+              {selectedCompany.id === 'lab'
+                ? 'LAB_LOCAL contiene los señuelos de demostración. Para crear un agente, registra primero una empresa.'
+                : selectedCompany.id === session.tenant_id
+                  ? 'Estás viendo la actividad de esta empresa.'
+                  : 'Entra con la cuenta de esta empresa para ver sus eventos y alertas.'}
             </p>
           </div>
-          {session.rol === 'admin' && (
+          {session.rol === 'admin' && selectedCompany.id !== 'lab' && (
             <button
               className="button primary"
               aria-expanded={!!agentCompany}

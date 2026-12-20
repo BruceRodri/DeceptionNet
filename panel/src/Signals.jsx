@@ -314,7 +314,7 @@ export function CompanyMap({ companies, selected, select, admin }) {
         <div className="map-dest" aria-live="polite">
           <b>{current.id === 'lab' ? 'Señuelos locales' : 'Agentes de la empresa'}</b>
           {current.id === 'lab' && <p>SSH · Web · MySQL</p>}
-          {current.agentes?.map((a) => (
+          {current.id !== 'lab' && current.agentes?.map((a) => (
             <div className="map-agent" key={a.id}>
               <Server size={18} />
               <div>

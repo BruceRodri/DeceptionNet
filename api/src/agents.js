@@ -7,6 +7,7 @@ export function createAgentsRouter(pool,auth,repository){
  router.use(auth.requireAdmin);
  router.use(async(req,res,next)=>{
   const tenant=req.params.tenant;
+  if(tenant==='lab')return res.status(403).json({error:'AGENTES_SOLO_EMPRESAS',mensaje:'Los agentes solo se registran en empresas creadas. LAB_LOCAL usa sus propios señuelos.'});
   if(req.user.tenant_id!=='lab'&&req.user.tenant_id!==tenant)return res.status(403).json({error:'PROHIBIDO'});
   try{if(!(await pool.query('SELECT id FROM organizaciones WHERE id=$1',[tenant])).rows.length)return res.status(404).json({error:'EMPRESA_NO_ENCONTRADA'});next()}catch(e){next(e)}
  });
