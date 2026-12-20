@@ -135,7 +135,6 @@ services:
     ports:
       - "127.0.0.1:32808:8080"
     volumes:
-      - ./opencanary/web.json:/root/.opencanary.conf:ro
       - canary_web_logs:/registros
     networks:
       - laboratorio
